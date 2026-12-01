@@ -1,0 +1,5 @@
+/target/
+# Test models are downloaded by scripts/fetch-models.sh and never committed.
+/models/
+# Snapshots and other scratch output.
+/out/
