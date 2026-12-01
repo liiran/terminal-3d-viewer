@@ -6,10 +6,11 @@ Shows a textured 3D model slowly spinning in your terminal.
 terminal-3d-viewer model.glb
 ```
 
-![The built-in test cube, as drawn by the program](docs/demo-cube.png)
+![An avocado model spinning in Windows Terminal while the window is resized](docs/media/demo.gif)
 
-*The built-in test cube (`--demo`), saved with `--snapshot`. In the terminal
-the same picture is made of coloured half-block characters.*
+*A real Windows Terminal window being resized: the picture is redrawn at
+each new size, with more detail when the window is bigger.
+([MP4](docs/media/demo.mp4); model: Khronos "Avocado", CC0.)*
 
 - **Written in Rust.** The 3D drawing code (the "software rasterizer") is
   written by hand in this repository. It uses no graphics card and no
