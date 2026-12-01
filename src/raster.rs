@@ -108,17 +108,16 @@ const PLANES: [fn(Vec4) -> f32; 6] = [
     |v| v.w - v.y, // top
 ];
 
-/// One bit per plane the point is outside of.
+/// One bit per plane the point is outside of, in the order of [`PLANES`].
 fn outcode(v: Vec4) -> u8 {
-    let mut code = 0;
-    for (i, plane) in PLANES.iter().enumerate() {
-        // NaN is not ">= 0", so broken coordinates count as outside.
-        let inside = plane(v) >= 0.0;
-        if !inside {
-            code |= 1 << i;
-        }
-    }
-    code
+    // Each test is written as "not inside" so that NaN counts as outside.
+    let outside = |inside: bool, bit: u8| if inside { 0 } else { bit };
+    outside(v.w + v.z >= 0.0, 1)
+        | outside(v.w - v.z >= 0.0, 2)
+        | outside(v.w + v.x >= 0.0, 4)
+        | outside(v.w - v.x >= 0.0, 8)
+        | outside(v.w + v.y >= 0.0, 16)
+        | outside(v.w - v.y >= 0.0, 32)
 }
 
 /// A triangle cut by six planes has at most nine corners.
@@ -268,7 +267,8 @@ pub fn fill_triangle(
 /// Holds scratch memory between frames so that drawing does not allocate.
 #[derive(Default)]
 pub struct Renderer {
-    transformed: Vec<(Vec4, f32)>,
+    /// Per vertex: clip-space position, light cosine, outcode.
+    transformed: Vec<(Vec4, f32, u8)>,
 }
 
 impl Renderer {
@@ -307,22 +307,22 @@ impl Renderer {
             self.transformed.extend(mesh.vertices.iter().map(|v| {
                 let clip = object_to_clip.transform(vec4(v.pos.x, v.pos.y, v.pos.z, 1.0));
                 let normal = normal_matrix.transform_dir(v.normal).normalized();
-                (clip, normal.dot(light.direction))
+                (clip, normal.dot(light.direction), outcode(clip))
             }));
 
             for tri in mesh.indices.as_chunks::<3>().0 {
                 let corner = |i: u32| {
                     let i = i as usize;
-                    let (clip, n_dot_l) = *self.transformed.get(i)?;
-                    Some(Varying { clip, uv: mesh.vertices[i].uv, n_dot_l })
+                    let (clip, n_dot_l, code) = *self.transformed.get(i)?;
+                    Some((Varying { clip, uv: mesh.vertices[i].uv, n_dot_l }, code))
                 };
-                let (Some(a), Some(b), Some(c)) = (corner(tri[0]), corner(tri[1]), corner(tri[2])) else {
+                let (Some((a, ca)), Some((b, cb)), Some((c, cc))) = (corner(tri[0]), corner(tri[1]), corner(tri[2]))
+                else {
                     continue;
                 };
 
                 // Step 2. Most triangles are entirely inside the view (no
                 // bits set) or entirely outside one side of it.
-                let (ca, cb, cc) = (outcode(a.clip), outcode(b.clip), outcode(c.clip));
                 if ca & cb & cc != 0 {
                     continue;
                 }
