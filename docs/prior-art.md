@@ -14,11 +14,13 @@ what GitHub showed that day. No code from any of these projects was copied.
 - Showing a **textured `.glb` in a terminal with a CPU rasterizer and
   half-block characters is not new.** `trophy` (Go), `rasterminal` (C++) and
   `termesh` (C++) already do it, and the two C++ projects do far more.
-- **In Rust, none was found that does it.** The Rust viewers found either
-  draw wireframes (`terminal3d`), have no textures (`rust-sloth`,
-  `3d-terminal-renderer`), or need a GPU (`dcat`).
-- The search was short. Smaller Rust projects may exist and have been
-  missed.
+- **In Rust, one small project was found that draws textured models on the
+  CPU:** `rasterm`, which loads `.obj` files and takes the texture as a
+  separate command-line option. **None was found that loads glTF with its
+  embedded textures.** The other Rust viewers found draw wireframes
+  (`terminal3d`), have no textures (`rust-sloth`, `3d-terminal-renderer`),
+  or need a GPU (`dcat`).
+- The search was short. Smaller projects may exist and have been missed.
 
 ## The projects
 
@@ -87,6 +89,20 @@ what GitHub showed that day. No code from any of these projects was copied.
   drivers) and loads files through Assimp.
 - **Output:** kitty graphics, sixel, 24-bit characters, and others.
 
+### jabberwock/rasterm
+- https://github.com/jabberwock/rasterm
+- Rust, 2 stars, 35 commits; date of last push not noted.
+- **Formats:** `.obj` only, "with automatic triangle reduction".
+- **Picture:** textured. "Perspective-correct texture mapping with bilinear
+  sampling"; the texture is given with `--texture diffuse.png`. "No GPU, no
+  OpenGL — pure CPU rasterization rendered to the terminal via ANSI escape
+  codes."
+- **Output:** "ASCII and 24-bit true color rendering modes". Half-blocks:
+  not mentioned.
+- **Speed claims:** none. Mentions "Parallel terminal output via rayon".
+- **Also:** demo scenes and keyframe animation; more a small renderer with
+  demos than a file viewer.
+
 ### ecumene/rust-sloth
 - https://github.com/ecumene/rust-sloth
 - Rust, about 830 stars, last pushed 2024-01-28.
@@ -103,11 +119,15 @@ what GitHub showed that day. No code from any of these projects was copied.
   file viewer, no textures stated.
 - https://github.com/3Marz/term3d (TypeScript, about 20 stars): `.obj` and
   `.stl`; glTF is an unticked to-do.
+- https://github.com/mlekhi/termcade (TypeScript, 1 star): described as a
+  "Software 3D renderer for the terminal". Only the repository description
+  was read.
 
 ## Where this project would be different
 
 - **Rust, textured glTF, no GPU.** None of the Rust projects found does all
-  three.
+  three. `rasterm` comes nearest (Rust, textured, no GPU) but reads `.obj`
+  with a separately supplied texture, not glTF.
 - **Small and explained.** The rasterizer is a few hundred lines with the
   reasons written next to the code, and the README walks through how a
   triangle becomes characters. It is meant to be read by someone learning.
@@ -121,7 +141,8 @@ what GitHub showed that day. No code from any of these projects was copied.
 ## Where it would not be different, or is worse
 
 - **The idea is not original.** `trophy` already shows textured `.glb`
-  files with half-blocks, in Go.
+  files in the terminal, in Go, and `rasterm` already draws textured
+  models with a CPU rasterizer in Rust.
 - **Much less capable than `rasterminal` and `termesh`:** no PBR lighting,
   no normal maps, no transparency, no animation, no kitty or sixel output,
   one thread.

@@ -52,7 +52,7 @@ scripts and tests.
 | Option | What it does |
 |---|---|
 | `--snapshot out.png --size 640x480 --angle 30` | Draw one frame to a PNG file. `--tilt` and `--zoom` work too. |
-| `--ansi frame.txt --cells 200x60` | Write the exact text the terminal would be sent for one frame. `cat frame.txt` shows it. |
+| `--ansi frame.txt --cells 200x60` | Write the exact text the terminal would be sent for one frame. `cat frame.txt` in a large enough terminal should show it (checked by replaying the file in a script, not by eye). |
 | `--bench --frames 300 --cells 200x60` | Measure speed (see [Measured speed](#measured-speed)). |
 
 `--size` is in pixels. `--cells` is in terminal columns x rows; one
@@ -195,13 +195,14 @@ A = (-0.5, -0.5, 0.5)    B = (0.5, -0.5, 0.5)    C = (0.5, 0.5, 0.5)
 
 - **The terminal itself.** Nothing is written to a screen in these numbers.
   A real terminal has to parse and draw 45 to 120 kilobytes of text per
-  frame, and that is usually the slow part. On screen the program limits
-  itself to 30 frames per second. How many frames per second a particular
-  terminal really shows has not been measured.
+  frame, and the time that takes is not counted. On screen the program
+  limits itself to 30 frames per second. How many frames per second a
+  particular terminal really shows has not been measured.
 - **Other programs.** No like-for-like comparison with another viewer was
-  made. `terminal3d` (the closest Rust project) draws wireframes rather
-  than filled, textured triangles and has no mode that runs without a
-  terminal, so any number set beside these would not be a fair comparison.
+  made. `terminal3d`, a Rust viewer for `.obj` files, draws wireframes
+  rather than filled, textured triangles and has no mode that runs without
+  a terminal, so any number set beside these would not be a fair
+  comparison.
 
 ## What is supported, and what is not
 
@@ -227,8 +228,12 @@ A = (-0.5, -0.5, 0.5)    B = (0.5, -0.5, 0.5)    C = (0.5, 0.5, 0.5)
   visor of the DamagedHelmet sample, for instance, is flat grey-blue.
 - **See-through materials.** Blended transparency is drawn solid; glass is
   drawn as its base colour.
-- **Anti-aliasing.** Edges are stair-stepped, and a gap in a model that is
-  thinner than one pixel shows as a dotted line.
+- **Anti-aliasing.** Edges are stair-stepped. A gap in a model that is
+  thinner than one pixel shows as a dotted line (the DamagedHelmet sample
+  has several). On a very finely detailed model (the dragon sample), the
+  outline where one part passes in front of another shows a dotted line of
+  lighter and darker pixels: triangles seen nearly edge-on, each shaded
+  differently, with nothing to smooth them.
 - **Per-pixel lighting.** Brightness is worked out at triangle corners and
   blended across (Gouraud shading).
 - **Vertex colours, texture transforms (`KHR_texture_transform`),
@@ -257,7 +262,8 @@ A = (-0.5, -0.5, 0.5)    B = (0.5, -0.5, 0.5)    C = (0.5, 0.5, 0.5)
 - **Pictures looked at by eye.** Snapshots of the test cube (which has an
   "F" on every face, because an F looks wrong under any flip) and of the
   six sample models from several angles, at large sizes and at terminal
-  size. Three `.obj` and two `.stl` files from other sources were looked at
+  size. Also one `.gltf` with separate `.bin` and `.png` files, and one
+  animated model (the Khronos "Fox"), which is drawn standing still. Three `.obj` and two `.stl` files from other sources were looked at
   too; none of those had a material file, so `.mtl` colours and textures
   are covered by an automated test only.
 - **`--ansi` against `--snapshot`.** `python scripts/ansi_to_png.py
