@@ -3,7 +3,7 @@
 This file exists so the work can be picked up by someone with no memory of
 the session that wrote it. It is deleted when the milestone is finished.
 
-Last updated: after interactive mode and its smoke test (commit 2fb3a60).
+Last updated: after the README and the last test (commit 3f4f4b5).
 
 ## What the project is
 
@@ -42,7 +42,7 @@ for file parsing (`gltf`, `image`) and, later, terminal control (`crossterm`).
 export PATH="$HOME/.cargo/bin:$LOCALAPPDATA/Microsoft/WinGet/Packages/BrechtSanders.WinLibs.POSIX.MSVCRT_Microsoft.Winget.Source_8wekyb3d8bbwe/mingw64/bin:$PATH"
 cd /c/code/personal/turntable
 
-cargo test                                   # 88 tests at the time of writing
+cargo test                                   # 99 tests at the time of writing
 cargo clippy --all-targets -- -D warnings
 cargo build --release
 
@@ -127,48 +127,20 @@ zoomed), and four of them at terminal size (200x120 pixels).
 
 ## In progress
 
-Nothing half-done. Next item is 5b below (`.stl` and `.obj`).
+Nothing. Every milestone item is finished:
 
-## Not started, in this order
+- `.stl` and `.obj` loaders (3de0ac4, dd6db2f), checked by eye on three
+  `.obj` and two `.stl` files downloaded ad hoc (not in the fetch script).
+- Speed table: `bash scripts/bench-table.sh 7 200x60` (20e409e); results
+  are in `README.md`.
+- `docs/prior-art.md` finished (7b510e7); `README.md` written (80464c8).
+- A mutation check (break one behaviour, run the tests) was done by hand
+  for 18 behaviours; every one was caught by a test.
 
-(Items 2, 3 and 4 of the first version of this list are finished: half-block
-encoding in `src/term.rs`, `--ansi`, and `--bench`. See the commands above.
-`python scripts/ansi_to_png.py frame.txt --compare snapshot.png` printed
-"identical" for Duck, DamagedHelmet and BoxTextured at 200x60 cells.)
+## Not started
 
-(Item 5, interactive mode, is finished: `src/app.rs`, commit f1907b9.
-`python scripts/pty_smoke_test.py target/release/terminal-3d-viewer.exe --demo`
-runs it in an invisible Windows pseudo console and printed "all checks
-passed": picture drawn, space pauses, arrow and + redraw, resize redraws,
-q exits with code 0 and restores the terminal. It has still NOT been looked
-at in a real terminal window by a person, so font and cell-shape effects
-are unverified.)
-
-5b. **More loader formats: `.stl` and `.obj`** (only if it stays cheap; else
-   say so in the README and leave them out). Hand-written parsers in
-   `src/load/stl.rs` and `src/load/obj.rs`, dispatched from `src/load/mod.rs`.
-   STL is usually Z-up: pick a rule and document it. OBJ has v = 0 at the
-   bottom of the picture (flip v). *Done when:* tests load a small inline
-   STL (binary and text) and OBJ and get the expected triangles, and a
-   snapshot of a real file looks right.
-6. **fps table** for the README: release build, a stated size (200x60 cells
-   = 200x120 pixels), at least three models with different triangle counts,
-   CPU named (this machine: AMD Ryzen 5 9600X, 6 cores / 12 threads; the
-   renderer is single-threaded). Median of several runs.
-   `liam-ilan/terminal3d` cannot be compared fairly: it draws wireframes
-   only and has no headless mode (see `docs/prior-art.md`), so report that
-   it was not measured rather than estimating.
-7. **`docs/prior-art.md`**: a draft exists (see below). *Done when:* the
-   claims about `taigrr/trophy` and `liam-ilan/terminal3d` have been
-   re-read from their own READMEs and the "not verified" notes are resolved
-   or kept honestly.
-8. **README.md**: what a `.glb` is with a concrete example; how a triangle
-   becomes characters on screen, step by step; usage; keys; the measured
-   fps table and how it was measured; limits (no animation, no PBR
-   lighting, no transparency blending, no anti-aliasing, base colour only,
-   single-threaded, and so on). Short labelled bullets.
-9. Final check: `git grep -i` for the old working name finds nothing; delete
-   this file in a last commit.
+Only the last step: confirm `git grep -i` for the old working name finds
+nothing outside this file, then delete this file in a final commit.
 
 ## Surprises and defects found so far
 
