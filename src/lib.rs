@@ -10,3 +10,4 @@ pub mod model;
 pub mod raster;
 pub mod scene;
 pub mod texture;
+pub mod load;

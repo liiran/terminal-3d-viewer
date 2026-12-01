@@ -13,7 +13,7 @@
 use std::sync::OnceLock;
 
 /// What to do with texture coordinates outside 0..1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Wrap {
     /// Tile the picture: 1.25 means the same as 0.25.
     Repeat,

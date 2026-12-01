@@ -3,6 +3,7 @@ use std::process::ExitCode;
 
 use terminal_3d_viewer::cli::{self, Mode, Options};
 use terminal_3d_viewer::demo;
+use terminal_3d_viewer::load;
 use terminal_3d_viewer::model::Model;
 use terminal_3d_viewer::raster::Framebuffer;
 use terminal_3d_viewer::scene::Scene;
@@ -40,7 +41,7 @@ fn run(options: &Options) -> Result<(), String> {
 fn load_model(options: &Options) -> Result<Model, String> {
     match &options.model {
         None => Ok(demo::cube()),
-        Some(path) => Err(format!("cannot load {} yet: no file loaders are built", path.display())),
+        Some(path) => load::load(path),
     }
 }
 
