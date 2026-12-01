@@ -245,7 +245,7 @@ A = (-0.5, -0.5, 0.5)    B = (0.5, -0.5, 0.5)    C = (0.5, 0.5, 0.5)
 
 ## How it is checked
 
-- **98 automated tests** (`cargo test`), all of them behaviour tests: a
+- **99 automated tests** (`cargo test`), all of them behaviour tests: a
   known triangle fills exactly the expected pixels; triangles sharing an
   edge cover every pixel exactly once; the nearer of two surfaces wins in
   either drawing order; a texture comes out the right way round; texture
