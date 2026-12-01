@@ -299,6 +299,7 @@ def check_margins(ffmpeg, raw_path):
             frames += 1
     finally:
         decoder.kill()
+        decoder.wait()  # it holds the raw file open; let go before deleting
     return frames
 
 
@@ -336,7 +337,14 @@ def main():
                                     "[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",
                                     os.path.join(media, "demo.gif")], check=True)
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        # Never leave the raw capture behind.
+        for _ in range(10):
+            shutil.rmtree(scratch, ignore_errors=True)
+            if not os.path.exists(scratch):
+                break
+            time.sleep(0.5)
+        else:
+            print(f"could not delete the raw capture in {scratch}; delete it by hand", file=sys.stderr)
     for name in ("demo.gif", "demo.mp4"):
         print(f"{name}: {os.path.getsize(os.path.join(media, name)) / 1e6:.2f} MB")
     print(f"look at the frames in {check} before committing")
