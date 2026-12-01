@@ -3,7 +3,7 @@
 This file exists so the work can be picked up by someone with no memory of
 the session that wrote it. It is deleted when the milestone is finished.
 
-Last updated: after `--ansi` and `--bench` were added (commit 60ccb8d).
+Last updated: after interactive mode and its smoke test (commit 2fb3a60).
 
 ## What the project is
 
@@ -42,7 +42,7 @@ for file parsing (`gltf`, `image`) and, later, terminal control (`crossterm`).
 export PATH="$HOME/.cargo/bin:$LOCALAPPDATA/Microsoft/WinGet/Packages/BrechtSanders.WinLibs.POSIX.MSVCRT_Microsoft.Winget.Source_8wekyb3d8bbwe/mingw64/bin:$PATH"
 cd /c/code/personal/turntable
 
-cargo test                                   # 79 tests at the time of writing
+cargo test                                   # 88 tests at the time of writing
 cargo clippy --all-targets -- -D warnings
 cargo build --release
 
@@ -98,6 +98,8 @@ python scripts/ansi_to_png.py out/duck.txt --compare out/duck.png   # prints "id
 | 9b925c8 | `src/term.rs`: half-block encoder that sends only changed cells |
 | 21b22cb | `scripts/ansi_to_png.py`: turn `--ansi` output back into a picture, or compare it with a snapshot |
 | 60ccb8d | `--ansi out.txt` and `--bench --frames N` (`src/bench.rs`) |
+| f1907b9 | `src/app.rs`: interactive mode with keys, resize handling, terminal restore (adds `crossterm`) |
+| 2fb3a60 | `scripts/pty_smoke_test.py`: runs the interactive mode in a pseudo console and presses keys |
 
 Snapshots looked at so far (by eye, 400x300 and 320x240): demo cube at four
 angles, BoxTextured, Avocado, Duck, DamagedHelmet, DragonAttenuation. All
@@ -125,7 +127,7 @@ zoomed), and four of them at terminal size (200x120 pixels).
 
 ## In progress
 
-Nothing half-done. Next item is number 5 below (interactive mode).
+Nothing half-done. Next item is 5b below (`.stl` and `.obj`).
 
 ## Not started, in this order
 
@@ -134,14 +136,14 @@ encoding in `src/term.rs`, `--ansi`, and `--bench`. See the commands above.
 `python scripts/ansi_to_png.py frame.txt --compare snapshot.png` printed
 "identical" for Duck, DamagedHelmet and BoxTextured at 200x60 cells.)
 
-5. **Interactive mode** with `crossterm` (add the dependency): raw mode,
-   alternate screen, hidden cursor, resize handling, keys `q` quit, arrows
-   rotate, `+`/`-` (and `=`) zoom, space pauses the spin. Act on key press
-   and repeat only (Windows also reports key release). Restore the terminal
-   on exit, on error and on panic. Fail with a clear message when output is
-   not a terminal. *Done when:* running it with output redirected exits
-   with an error instead of hanging. It cannot be looked at from a
-   non-interactive shell; say so in the report.
+(Item 5, interactive mode, is finished: `src/app.rs`, commit f1907b9.
+`python scripts/pty_smoke_test.py target/release/terminal-3d-viewer.exe --demo`
+runs it in an invisible Windows pseudo console and printed "all checks
+passed": picture drawn, space pauses, arrow and + redraw, resize redraws,
+q exits with code 0 and restores the terminal. It has still NOT been looked
+at in a real terminal window by a person, so font and cell-shape effects
+are unverified.)
+
 5b. **More loader formats: `.stl` and `.obj`** (only if it stays cheap; else
    say so in the README and leave them out). Hand-written parsers in
    `src/load/stl.rs` and `src/load/obj.rs`, dispatched from `src/load/mod.rs`.
