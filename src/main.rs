@@ -1,12 +1,14 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use terminal_3d_viewer::bench;
 use terminal_3d_viewer::cli::{self, Mode, Options};
 use terminal_3d_viewer::demo;
 use terminal_3d_viewer::load;
 use terminal_3d_viewer::model::Model;
 use terminal_3d_viewer::raster::Framebuffer;
 use terminal_3d_viewer::scene::Scene;
+use terminal_3d_viewer::term::Encoder;
 
 fn main() -> ExitCode {
     let options = match cli::parse(std::env::args().skip(1)) {
@@ -33,6 +35,12 @@ fn run(options: &Options) -> Result<(), String> {
     let mut scene = Scene::new(load_model(options)?)?;
     match &options.mode {
         Mode::Snapshot(path) => snapshot(&mut scene, options, path),
+        Mode::Ansi(path) => ansi(&mut scene, options, path),
+        Mode::Bench => {
+            let (width, height) = options.size;
+            println!("{}", bench::run(&mut scene, options.view, width, height, options.frames));
+            Ok(())
+        }
         Mode::Interactive => Err("showing a model in the terminal is not built yet; use --snapshot".into()),
         Mode::Help => Ok(()),
     }
@@ -43,6 +51,25 @@ fn load_model(options: &Options) -> Result<Model, String> {
         None => Ok(demo::cube()),
         Some(path) => load::load(path),
     }
+}
+
+/// Draw one frame and save the escape codes that would show it. Printing the
+/// file in a terminal at least as large as the picture shows the frame
+/// (for example `cat frame.txt`).
+fn ansi(scene: &mut Scene, options: &Options, path: &Path) -> Result<(), String> {
+    let (width, height) = options.size;
+    let mut fb = Framebuffer::new(width, height);
+    scene.draw(&mut fb, options.view, 1.0);
+    let mut out = Vec::new();
+    let sent = Encoder::new().encode(&fb, &mut out);
+    std::fs::write(path, &out).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    println!(
+        "{}: {width}x{height} pixels as {width}x{} cells, {} bytes",
+        path.display(),
+        height.div_ceil(2),
+        sent.bytes
+    );
+    Ok(())
 }
 
 /// Draw one frame and save it as a PNG.

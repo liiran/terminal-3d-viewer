@@ -17,6 +17,10 @@ Keys: q quit, arrows rotate, + and - zoom, space pauses the spin.
 OPTIONS:
     --demo               Use the built-in test cube instead of a file
     --snapshot <out.png> Draw one frame to a PNG file and exit
+    --ansi <out.txt>     Write the exact terminal output of one frame to a
+                         file and exit
+    --bench              Measure drawing speed in memory and exit
+    --frames <N>         Frames per benchmark pass (default 300)
     --size <W>x<H>       Picture size in pixels for the modes that do not
                          use the terminal (default 200x120)
     --cells <C>x<R>      The same, given as terminal columns x rows; one
@@ -35,6 +39,10 @@ pub enum Mode {
     Interactive,
     /// Write one frame to a PNG file.
     Snapshot(PathBuf),
+    /// Write one frame's terminal output to a file.
+    Ansi(PathBuf),
+    /// Measure speed without a terminal.
+    Bench,
     Help,
 }
 
@@ -47,6 +55,8 @@ pub struct Options {
     /// Picture size in pixels for headless modes.
     pub size: (usize, usize),
     pub view: View,
+    /// Frames per benchmark pass.
+    pub frames: usize,
 }
 
 /// The largest picture side accepted, to keep memory use sane.
@@ -54,8 +64,15 @@ pub const MAX_SIDE: usize = 8192;
 
 /// Parse the arguments after the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
-    let mut options =
-        Options { mode: Mode::Interactive, model: None, demo: false, size: (200, 120), view: View::default() };
+    let mut options = Options {
+        mode: Mode::Interactive,
+        model: None,
+        demo: false,
+        size: (200, 120),
+        view: View::default(),
+        frames: 300,
+    };
+    let mut modes = 0;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
@@ -67,6 +84,22 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--demo" => options.demo = true,
             "--snapshot" => {
                 options.mode = Mode::Snapshot(value("--snapshot")?.into());
+                modes += 1;
+            }
+            "--ansi" => {
+                options.mode = Mode::Ansi(value("--ansi")?.into());
+                modes += 1;
+            }
+            "--bench" => {
+                options.mode = Mode::Bench;
+                modes += 1;
+            }
+            "--frames" => {
+                let text = value("--frames")?;
+                options.frames = match text.parse::<usize>() {
+                    Ok(n) if (1..=1_000_000).contains(&n) => n,
+                    _ => return Err(format!("--frames needs a whole number from 1 to 1000000, not {text:?}")),
+                };
             }
             "--size" => options.size = parse_size(&value("--size")?, 1)?,
             "--cells" => options.size = parse_size(&value("--cells")?, 2)?,
@@ -89,6 +122,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
                 options.model = Some(arg.into());
             }
         }
+    }
+    if modes > 1 {
+        return Err("choose only one of --snapshot, --ansi and --bench".into());
     }
     match (&options.model, options.demo) {
         (None, false) => Err("no model file given (or use --demo)".into()),
@@ -144,6 +180,14 @@ mod tests {
     }
 
     #[test]
+    fn bench_and_ansi_are_modes_of_their_own() {
+        let o = parse_str("ship.glb --bench --frames 50 --cells 200x60").unwrap();
+        assert_eq!((o.mode, o.frames, o.size), (Mode::Bench, 50, (200, 120)));
+        let o = parse_str("ship.glb --ansi frame.txt").unwrap();
+        assert_eq!(o.mode, Mode::Ansi(PathBuf::from("frame.txt")));
+    }
+
+    #[test]
     fn cells_are_two_pixels_tall() {
         assert_eq!(parse_str("--demo --cells 200x60").unwrap().size, (200, 120));
     }
@@ -169,6 +213,10 @@ mod tests {
             "a.glb --zoom 0",
             "a.glb --zoom nan",
             "a.glb --snapshot",
+            "a.glb --snapshot a.png --bench",
+            "a.glb --ansi a.txt --snapshot a.png",
+            "a.glb --bench --frames 0",
+            "a.glb --bench --frames many",
             "a.glb --frobnicate",
         ] {
             assert!(parse_str(line).is_err(), "accepted {line:?}");

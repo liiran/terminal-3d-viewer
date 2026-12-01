@@ -12,3 +12,4 @@ pub mod scene;
 pub mod texture;
 pub mod load;
 pub mod term;
+pub mod bench;
