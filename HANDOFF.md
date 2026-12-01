@@ -89,34 +89,33 @@ Snapshots looked at so far (by eye, 400x300 and 320x240): demo cube at four
 angles, BoxTextured, Avocado, Duck, DamagedHelmet, DragonAttenuation. All
 looked right except the open question below.
 
+## Loader check on real models: finished
+
+Looked at by eye: demo cube (4 angles), BoxTextured, Avocado, Duck (back
+and front), DamagedHelmet (angles 0, 30, 90), DragonAttenuation (fit and
+zoomed), and four of them at terminal size (200x120 pixels).
+
+- All upright, textures the right way up, nearer parts in front.
+- DamagedHelmet is correct: at `--angle 0 --tilt 0` it is upright and faces
+  the camera. The large grey-blue area is its visor, which is only "dark
+  glass" in other viewers because they draw reflections.
+- At terminal size the textures are clean (no sparkle).
+- **Known visual limit, not a bug:** where a model has a slit thinner than
+  one pixel between two parts (DamagedHelmet has several), it shows as a
+  dotted line of background pixels. Rendering the same view at 4x the size
+  shows a continuous thin gap, so it is in the model. There is no
+  anti-aliasing to smooth it.
+- A test (`a_closed_surface_shows_no_pinholes_from_any_angle_or_zoom` in
+  `src/scene.rs`) draws a closed ball from many angles and fails on any
+  crack between triangles.
+
 ## In progress
 
-**Checking the glTF loader against real models.**
-
-- Works: all six downloaded models load and draw; textures are the right
-  way up on BoxTextured and Avocado; depth order looks right.
-- Open question: `models/DamagedHelmet.glb` at `--angle 30` looks as if the
-  helmet is seen partly from above (large grey-blue dome facing the
-  camera). Its node has a quarter-turn rotation about X
-  (`rotation: [0.7071, 0, 0, 0.7071]`). It is not yet known whether the
-  picture is wrong or whether that grey-blue area is simply the visor
-  (which only looks like dark glass with reflections, which this renderer
-  does not do).
-- Next concrete step: render it with `--angle 0 --tilt 0 --size 640x480`
-  and at `--angle 90`, and compare with the reference screenshot at
-  https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/DamagedHelmet .
-  If the helmet is not upright and facing the camera at angle 0, the bug is
-  in how `Builder::node` in `src/load/gltf.rs` uses
-  `node.transform().matrix()` (check row/column order with a test that
-  loads a node with `rotation: [0.7071, 0, 0, 0.7071]` and expects +Y to
-  become +Z).
-- Also not yet checked at terminal size: render the textured models at
-  `--size 200x120` and look for sparkle or blur (mip level choice is per
-  triangle, in `draw_triangle` in `src/raster.rs`).
+Nothing half-done. Next item is number 1 below.
 
 ## Not started, in this order
 
-1. **More loader formats: `.stl` and `.obj`** (only if it stays cheap; else
+0. (Moved later, after item 5.) **More loader formats: `.stl` and `.obj`** (only if it stays cheap; else
    say so in the README and leave them out). Hand-written parsers in
    `src/load/stl.rs` and `src/load/obj.rs`, dispatched from `src/load/mod.rs`.
    STL is usually Z-up: pick a rule and document it. OBJ has v = 0 at the

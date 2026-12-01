@@ -104,6 +104,59 @@ mod tests {
         assert!(light(at(0.82, 0.50)), "middle bar is shorter than the top bar");
     }
 
+    /// A ball made of `rings` x `segments` four-sided patches, each split
+    /// into two triangles that share their corners with their neighbours.
+    fn ball(rings: usize, segments: usize) -> Model {
+        use crate::math::{vec2, vec3};
+        use crate::model::{Material, Mesh, Vertex};
+        let mut vertices = Vec::new();
+        for r in 0..=rings {
+            let polar = std::f32::consts::PI * r as f32 / rings as f32;
+            for s in 0..segments {
+                let around = std::f32::consts::TAU * s as f32 / segments as f32;
+                let n = vec3(polar.sin() * around.cos(), polar.cos(), polar.sin() * around.sin());
+                vertices.push(Vertex { pos: n, normal: n, uv: vec2(0.0, 0.0) });
+            }
+        }
+        let mut indices = Vec::new();
+        for r in 0..rings {
+            for s in 0..segments {
+                let at = |r: usize, s: usize| (r * segments + s % segments) as u32;
+                let (a, b, c, d) = (at(r, s), at(r, s + 1), at(r + 1, s + 1), at(r + 1, s));
+                indices.extend([a, b, c, a, c, d]);
+            }
+        }
+        Model { meshes: vec![Mesh { vertices, indices, material: 0 }], materials: vec![Material::default()], textures: vec![] }
+    }
+
+    #[test]
+    fn a_closed_surface_shows_no_pinholes_from_any_angle_or_zoom() {
+        // A pinhole is a background pixel with the model on all four sides:
+        // what a crack between two triangles looks like. Zoom 3 pushes most
+        // of the ball off the picture, so the clipped triangles are checked
+        // too.
+        let mut scene = Scene::new(ball(24, 48)).unwrap();
+        let (w, h) = (96usize, 72usize);
+        let mut fb = Framebuffer::new(w, h);
+        for zoom in [1.0, 3.0] {
+            for step in 0..9 {
+                let view = View { yaw: step as f32 * 0.37, pitch: step as f32 * 0.31 - 1.2, zoom };
+                scene.draw(&mut fb, view, 1.0);
+                let drawn = |x: usize, y: usize| fb.depth[y * w + x].is_finite();
+                assert!(count_model_pixels(&fb) > w * h / 4);
+                for y in 1..h - 1 {
+                    for x in 1..w - 1 {
+                        let surrounded = drawn(x - 1, y) && drawn(x + 1, y) && drawn(x, y - 1) && drawn(x, y + 1);
+                        assert!(drawn(x, y) || !surrounded, "pinhole at ({x}, {y}), zoom {zoom}, step {step}");
+                    }
+                }
+                if zoom == 3.0 {
+                    assert!(fb.depth.iter().all(|d| d.is_finite()), "zoomed in, the ball covers the whole picture");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_model_without_triangles_is_refused() {
         assert!(Scene::new(Model::default()).is_err());
