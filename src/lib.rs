@@ -13,3 +13,4 @@ pub mod texture;
 pub mod load;
 pub mod term;
 pub mod bench;
+pub mod app;

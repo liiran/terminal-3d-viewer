@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use terminal_3d_viewer::app;
 use terminal_3d_viewer::bench;
 use terminal_3d_viewer::cli::{self, Mode, Options};
 use terminal_3d_viewer::demo;
@@ -41,7 +42,7 @@ fn run(options: &Options) -> Result<(), String> {
             println!("{}", bench::run(&mut scene, options.view, width, height, options.frames));
             Ok(())
         }
-        Mode::Interactive => Err("showing a model in the terminal is not built yet; use --snapshot".into()),
+        Mode::Interactive => app::run(&mut scene, options.view),
         Mode::Help => Ok(()),
     }
 }
