@@ -4,4 +4,5 @@
 //! used and tested without a terminal.
 pub mod math;
 pub mod model;
+pub mod raster;
 pub mod texture;
