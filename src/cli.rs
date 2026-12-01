@@ -8,8 +8,10 @@ pub const USAGE: &str = "\
 terminal-3d-viewer: show a 3D model spinning in the terminal
 
 USAGE:
-    terminal-3d-viewer <model.glb> [options]
+    terminal-3d-viewer <model> [options]
     terminal-3d-viewer --demo [options]
+
+<model> is a .glb, .gltf, .obj or .stl file.
 
 With no other options the model is shown in the terminal.
 Keys: q quit, arrows rotate, + and - zoom, space pauses the spin.
