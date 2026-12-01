@@ -1,10 +1,13 @@
 # Prior art: other 3D viewers for the terminal
 
-**Status: draft.** This is a survey made on 2026-12-01 by reading each
-project's README and repository page. Nothing was installed or run. Star
-counts and dates are what GitHub showed that day. "Not verified" means the
-README did not say and the source was not read. No code from any of these
-projects was copied.
+A survey made on 2026-12-01 by reading each project's README and
+repository page. Nothing was installed or run. Star counts and dates are
+what GitHub showed that day. No code from any of these projects was copied.
+
+- The READMEs of the two closest projects, `terminal3d` and `trophy`, were
+  read twice, the second time specifically to check the claims below.
+- The other projects were read once.
+- "Not verified" means the README did not say and the source was not read.
 
 ## Short version
 
@@ -26,10 +29,17 @@ projects was copied.
 - **Picture:** wireframe edges or vertex points. No filled triangles, no
   colour, no textures.
 - **Output:** braille characters or 2x2 block characters, one colour.
-- **Speed claims:** none. It shows an `fps:` figure, but that is measured
-  after sleeping to a 60 fps target, so it shows pacing, not rendering cost.
-- **Headless or benchmark mode:** none.
-- **Controls:** mouse drag to rotate, shift-drag to pan, scroll to zoom.
+- **Speed claims:** none in the README. The survey reported that its
+  on-screen `fps:` figure is taken after sleeping to a 60 fps target, so it
+  shows pacing, not rendering cost (from its source; not re-checked).
+- **Headless or benchmark mode:** none. The only options are help and
+  version.
+- **Controls:** mouse drag to rotate, shift-drag to pan, scroll to zoom,
+  `b` and `p` to switch drawing modes.
+- **Why it was not benchmarked against this project:** it draws lines, not
+  filled textured triangles, and it cannot run without a terminal. Timing
+  it would have meant changing its code, and the two programs would still
+  be doing different work.
 
 ### taigrr/trophy
 - https://github.com/taigrr/trophy
@@ -37,10 +47,17 @@ projects was copied.
 - **Formats:** `.obj`, `.glb`, `.stl`.
 - **Picture:** textured. Embedded `.glb` textures are applied; its own
   software rasterizer with perspective-correct texture coordinates.
-- **Output:** half-block characters. 24-bit colour: not verified.
+- **Output:** its README does not say which characters it draws with ("Built
+  with Ultraviolet for terminal rendering"). The survey found half-block
+  code in its `framebuffer.go`. 24-bit colour: not verified.
 - **Speed claims:** micro-benchmarks in nanoseconds per operation on a
-  48-core AMD EPYC; no frames-per-second figure.
-- **Controls:** mouse and keyboard; movable light.
+  48-core AMD EPYC (for example "DrawMeshGouraudOpt 27,868 ns/op"); no
+  frames-per-second figure.
+- **Headless or benchmark mode:** none mentioned in the README, apart from
+  `trophy info model.glb`, which prints model statistics.
+- **Controls:** mouse drag and scroll; W/S, A/D, Q/E to turn; space toggles
+  the spin; `+`/`-` zoom; a key to reposition the light; toggles for
+  texture, wireframe and back-face culling.
 
 ### PavolUlicny/rasterminal
 - https://github.com/PavolUlicny/rasterminal
@@ -94,9 +111,12 @@ projects was copied.
 - **Small and explained.** The rasterizer is a few hundred lines with the
   reasons written next to the code, and the README walks through how a
   triangle becomes characters. It is meant to be read by someone learning.
-- **Checkable without a terminal.** `--snapshot` writes a PNG, and the tests
+- **Checkable without a terminal.** `--snapshot` writes a PNG, `--ansi`
+  writes the exact terminal text, `--bench` measures speed, and the tests
   pin down the things that usually go wrong silently (which pixels a
   triangle owns, depth order, texture orientation, clipping).
+- **A stated frames-per-second figure with its conditions.** Of the
+  projects above only `termesh` publishes one.
 
 ## Where it would not be different, or is worse
 
@@ -106,6 +126,10 @@ projects was copied.
   no normal maps, no transparency, no animation, no kitty or sixel output,
   one thread.
 - **Fewer formats** than most of the projects above.
-- **Speed is unproven against them.** `termesh` publishes about 3 ms for a
-  95k-triangle model on 16 threads. No like-for-like measurement against
-  any other project has been made here.
+- **Slower than `termesh` by its own published figure.** `termesh` reports
+  about 3 ms per frame for a 95k-triangle model at 600x354 pixels on a
+  16-thread CPU. This project measured about 17 ms per frame (60 frames
+  per second) for a 135k-triangle model at 200x120 pixels on one thread of
+  a different CPU. Different model, size, machine and thread count, so
+  this is not a like-for-like comparison, but the gap is large enough to
+  say plainly. No other project was measured.
