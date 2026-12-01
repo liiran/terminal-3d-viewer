@@ -8,15 +8,25 @@ Shows a textured 3D model slowly spinning in your terminal.
 each new size, with more detail when the window is bigger.
 ([MP4](docs/media/demo.mp4); model: Khronos "Avocado", CC0.)*
 
-- **Written in Rust.** The 3D drawing code (the "software rasterizer") is
-  written by hand in this repository. It uses no graphics card and no
-  graphics library.
+- **No graphics card needed.** All the 3D drawing (the "software
+  rasterizer") is written by hand in Rust and runs on the processor, so it
+  works anywhere a terminal does: a laptop without a GPU, a server you
+  reach over SSH, a container.
 - **Libraries are used for two things only:** reading files (`gltf`,
   `image`) and controlling the terminal (`crossterm`).
 - **Loads** `.glb` / `.gltf` (with textures), `.obj` (with `.mtl` colours
   and textures) and `.stl`.
-- **Status:** a small learning project. It is not the first program to do
-  this; see [docs/prior-art.md](docs/prior-art.md) for the others.
+
+**What it is handy for**
+
+- **A quick look at a model without opening a 3D program**, for example to
+  check a download or an export before using it.
+- **Models on a remote machine.** Over SSH there is no screen to open a 3D
+  viewer on; the terminal is all you have.
+- **3D printing.** `.stl` print files can be checked from the command line
+  before slicing.
+- **Pipelines and file managers.** `--snapshot model.png` turns any model
+  into a picture with no window, for previews or build checks.
 
 ## Quick start
 
