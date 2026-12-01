@@ -781,6 +781,30 @@ mod tests {
     }
 
     #[test]
+    fn a_detailed_texture_drawn_small_blurs_to_its_average_instead_of_sparkling() {
+        // A 64x64 black and white checker of single texels, on a wall that
+        // covers only 7x7 pixels: about 84 texels per pixel. Picking texels
+        // from the full-size picture would give an uneven mix of dark and
+        // light pixels. Every pixel should instead be the grey that
+        // half-black, half-white looks like. (7 rather than 8 so that pixel
+        // centres do not happen to fall exactly between four texels, where
+        // even the full-size picture would average out.)
+        let mut texels = Vec::new();
+        for y in 0..64 {
+            for x in 0..64 {
+                texels.push(if (x + y) % 2 == 0 { [0, 0, 0, 255] } else { [255, 255, 255, 255] });
+            }
+        }
+        let mut model = one_material_model(wall(-3.0), WALL_INDICES.to_vec(), Material { texture: Some(0), ..Material::default() });
+        model.textures.push(Texture::from_rgba8(64, 64, texels));
+        let (fb, _) = draw(&model, 7);
+        let grey = linear_to_srgb(0.5) as i32;
+        for &c in &fb.color {
+            assert!((c[0] as i32 - grey).abs() <= 3, "pixel {c:?} is not the average grey {grey}");
+        }
+    }
+
+    #[test]
     fn alpha_cutoff_leaves_holes_that_show_what_is_behind() {
         // Texture: left half transparent, right half opaque white.
         let mut texels = Vec::new();
