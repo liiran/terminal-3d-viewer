@@ -11,3 +11,4 @@ pub mod raster;
 pub mod scene;
 pub mod texture;
 pub mod load;
+pub mod term;
