@@ -3,7 +3,7 @@
 This file exists so the work can be picked up by someone with no memory of
 the session that wrote it. It is deleted when the milestone is finished.
 
-Last updated: after commit "Add a script that downloads the test models".
+Last updated: after `--ansi` and `--bench` were added (commit 60ccb8d).
 
 ## What the project is
 
@@ -42,7 +42,7 @@ for file parsing (`gltf`, `image`) and, later, terminal control (`crossterm`).
 export PATH="$HOME/.cargo/bin:$LOCALAPPDATA/Microsoft/WinGet/Packages/BrechtSanders.WinLibs.POSIX.MSVCRT_Microsoft.Winget.Source_8wekyb3d8bbwe/mingw64/bin:$PATH"
 cd /c/code/personal/turntable
 
-cargo test                                   # 69 tests at the time of writing
+cargo test                                   # 79 tests at the time of writing
 cargo clippy --all-targets -- -D warnings
 cargo build --release
 
@@ -51,6 +51,15 @@ bash scripts/fetch-models.sh                 # downloads 6 models into models/
 # One frame to a PNG (out/ is ignored by git):
 ./target/release/terminal-3d-viewer --demo --snapshot out/cube.png --size 320x240 --angle 30 --tilt 25
 ./target/release/terminal-3d-viewer models/Duck.glb --snapshot out/duck.png --size 400x300 --angle 30
+
+# Speed, in memory (first numbers seen: Duck, 200x60 cells, about 1480
+# frames/s drawing only, about 1290 with changed-cell encoding):
+./target/release/terminal-3d-viewer models/Duck.glb --bench --cells 200x60
+
+# One frame's terminal output, and proof it matches the snapshot:
+./target/release/terminal-3d-viewer models/Duck.glb --ansi out/duck.txt --cells 200x60 --angle 40
+./target/release/terminal-3d-viewer models/Duck.glb --snapshot out/duck.png --cells 200x60 --angle 40
+python scripts/ansi_to_png.py out/duck.txt --compare out/duck.png   # prints "identical"
 ```
 
 **What a correct snapshot looks like**
@@ -84,6 +93,11 @@ bash scripts/fetch-models.sh                 # downloads 6 models into models/
 | 5467ade | `--snapshot out.png --size WxH [--angle deg] [--tilt deg] [--zoom f]`, `--cells CxR`, `--demo` cube (`src/demo.rs`), `src/scene.rs`, `src/cli.rs`, `src/main.rs` |
 | c634bd7 | `src/load/gltf.rs`: `.glb`/`.gltf` loading (node tree, base-colour factor and texture, flat normals when missing, mirrored nodes, strips/fans) |
 | ca86ed3 | `scripts/fetch-models.sh`: Box, BoxTextured, Avocado, Duck, DamagedHelmet, DragonAttenuation, with licences |
+| a6d4ce6 | `docs/prior-art.md` draft |
+| fa58b06 | Pinhole test on a closed ball; loader checked by eye on real models |
+| 9b925c8 | `src/term.rs`: half-block encoder that sends only changed cells |
+| 21b22cb | `scripts/ansi_to_png.py`: turn `--ansi` output back into a picture, or compare it with a snapshot |
+| 60ccb8d | `--ansi out.txt` and `--bench --frames N` (`src/bench.rs`) |
 
 Snapshots looked at so far (by eye, 400x300 and 320x240): demo cube at four
 angles, BoxTextured, Avocado, Duck, DamagedHelmet, DragonAttenuation. All
@@ -111,32 +125,15 @@ zoomed), and four of them at terminal size (200x120 pixels).
 
 ## In progress
 
-Nothing half-done. Next item is number 1 below.
+Nothing half-done. Next item is number 5 below (interactive mode).
 
 ## Not started, in this order
 
-0. (Moved later, after item 5.) **More loader formats: `.stl` and `.obj`** (only if it stays cheap; else
-   say so in the README and leave them out). Hand-written parsers in
-   `src/load/stl.rs` and `src/load/obj.rs`, dispatched from `src/load/mod.rs`.
-   STL is usually Z-up: pick a rule and document it. OBJ has v = 0 at the
-   bottom of the picture (flip v). *Done when:* tests load a small inline
-   STL (binary and text) and OBJ and get the expected triangles, and a
-   snapshot of a real file looks right.
-2. **Half-block terminal encoding** in a new `src/term.rs`, as pure
-   functions: full frame and "only what changed since the previous frame".
-   Each character cell is `▀` with text colour = top pixel and background
-   colour = bottom pixel, 24-bit colour. *Done when:* tests show a known
-   small buffer gives the exact expected escape codes, an unchanged frame
-   gives no cell output, and one changed pixel redraws one cell.
-3. **`--ansi out.txt`**: write one frame's exact terminal output to a file.
-   *Done when:* a Python script that parses the file back into pixels gets
-   the same picture as `--snapshot` at the same size and angle.
-4. **`--bench --frames N --size WxH`**: render N frames in memory, turning
-   the model a little every frame (otherwise the "changed cells only"
-   encoder has nothing to do and the number is inflated). Print frames per
-   second and triangles per frame for rasterizing alone and for rasterizing
-   plus building the terminal output. *Done when:* it prints both figures
-   and they are stable across runs.
+(Items 2, 3 and 4 of the first version of this list are finished: half-block
+encoding in `src/term.rs`, `--ansi`, and `--bench`. See the commands above.
+`python scripts/ansi_to_png.py frame.txt --compare snapshot.png` printed
+"identical" for Duck, DamagedHelmet and BoxTextured at 200x60 cells.)
+
 5. **Interactive mode** with `crossterm` (add the dependency): raw mode,
    alternate screen, hidden cursor, resize handling, keys `q` quit, arrows
    rotate, `+`/`-` (and `=`) zoom, space pauses the spin. Act on key press
@@ -145,6 +142,13 @@ Nothing half-done. Next item is number 1 below.
    not a terminal. *Done when:* running it with output redirected exits
    with an error instead of hanging. It cannot be looked at from a
    non-interactive shell; say so in the report.
+5b. **More loader formats: `.stl` and `.obj`** (only if it stays cheap; else
+   say so in the README and leave them out). Hand-written parsers in
+   `src/load/stl.rs` and `src/load/obj.rs`, dispatched from `src/load/mod.rs`.
+   STL is usually Z-up: pick a rule and document it. OBJ has v = 0 at the
+   bottom of the picture (flip v). *Done when:* tests load a small inline
+   STL (binary and text) and OBJ and get the expected triangles, and a
+   snapshot of a real file looks right.
 6. **fps table** for the README: release build, a stated size (200x60 cells
    = 200x120 pixels), at least three models with different triangle counts,
    CPU named (this machine: AMD Ryzen 5 9600X, 6 cores / 12 threads; the
