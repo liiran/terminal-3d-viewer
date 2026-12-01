@@ -141,7 +141,7 @@ impl Mat4 {
         m
     }
 
-    /// Rotation about the Y axis (the turntable spin).
+    /// Rotation about the Y axis (the slow spin of the model on display).
     pub fn rotation_y(radians: f32) -> Mat4 {
         let (s, c) = radians.sin_cos();
         let mut m = Mat4::IDENTITY;

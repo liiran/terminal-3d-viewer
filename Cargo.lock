@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "turntable"
+name = "terminal-3d-viewer"
 version = "0.1.0"
