@@ -72,8 +72,27 @@ with the numbers, are in [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Measured speed
 
-Per-model results at one size are in
-[docs/how-it-works.md](docs/how-it-works.md#speed-per-model-at-one-size).
+How many frames per second the program can draw in memory, at different
+terminal sizes. A bigger window means more pixels, so each frame costs
+more.
+
+| Terminal size (cells) | Picture (pixels) | Duck, 4,212 triangles | DamagedHelmet, 15,452 triangles |
+|---|---|---|---|
+| 80x24 | 80x48 | 1,862 fps | 559 fps |
+| 120x40 | 120x80 | 1,587 fps | 506 fps |
+| 200x60 | 200x120 | 1,392 fps | 457 fps |
+| 300x90 | 300x180 | 959 fps | 378 fps |
+
+- **Measured:** drawing the frame plus building the text for the cells
+  that changed. `--bench --frames 150 --cells WxH`, release build, one
+  thread, AMD Ryzen 5 9600X.
+- **Not measured: what you see on screen.** These numbers do not include
+  the terminal showing the text. A whole frame is about 21 KB of text at
+  80x24 and 250 KB at 300x90 (later frames send only the changed cells),
+  and how fast a real terminal displays that has not been measured. On
+  screen the program draws at most 30 frames per second.
+- **More models at one size:** see
+  [docs/how-it-works.md](docs/how-it-works.md#speed-per-model-at-one-size).
 
 ## What is supported, and what is not
 
