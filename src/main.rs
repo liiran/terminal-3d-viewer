@@ -1,3 +1,62 @@
-fn main() {
-    println!("terminal-3d-viewer: nothing to show yet");
+use std::path::Path;
+use std::process::ExitCode;
+
+use terminal_3d_viewer::cli::{self, Mode, Options};
+use terminal_3d_viewer::demo;
+use terminal_3d_viewer::model::Model;
+use terminal_3d_viewer::raster::Framebuffer;
+use terminal_3d_viewer::scene::Scene;
+
+fn main() -> ExitCode {
+    let options = match cli::parse(std::env::args().skip(1)) {
+        Ok(options) => options,
+        Err(message) => {
+            eprintln!("error: {message}\n\n{}", cli::USAGE);
+            return ExitCode::from(2);
+        }
+    };
+    match run(&options) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(options: &Options) -> Result<(), String> {
+    if options.mode == Mode::Help {
+        print!("{}", cli::USAGE);
+        return Ok(());
+    }
+    let mut scene = Scene::new(load_model(options)?)?;
+    match &options.mode {
+        Mode::Snapshot(path) => snapshot(&mut scene, options, path),
+        Mode::Interactive => Err("showing a model in the terminal is not built yet; use --snapshot".into()),
+        Mode::Help => Ok(()),
+    }
+}
+
+fn load_model(options: &Options) -> Result<Model, String> {
+    match &options.model {
+        None => Ok(demo::cube()),
+        Some(path) => Err(format!("cannot load {} yet: no file loaders are built", path.display())),
+    }
+}
+
+/// Draw one frame and save it as a PNG.
+fn snapshot(scene: &mut Scene, options: &Options, path: &Path) -> Result<(), String> {
+    let (width, height) = options.size;
+    let mut fb = Framebuffer::new(width, height);
+    let stats = scene.draw(&mut fb, options.view, 1.0);
+    let bytes: Vec<u8> = fb.color.iter().flatten().copied().collect();
+    image::save_buffer(path, &bytes, width as u32, height as u32, image::ColorType::Rgb8)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    println!(
+        "{}: {width}x{height} pixels, {} of {} triangles drawn",
+        path.display(),
+        stats.drawn,
+        stats.triangles
+    );
+    Ok(())
 }
