@@ -13,50 +13,182 @@
 //!   list with one material. Each becomes one [`Mesh`].
 //! - **Materials.** Only the base colour is used: a colour factor, and
 //!   optionally a texture it multiplies.
+//!
+//! The `gltf` crate is used only to understand the file. The `.bin` files
+//! and pictures a `.gltf` names are read here, through [`linked::read`],
+//! which refuses names that point at network shares or devices. Only the
+//! pictures used as base colours are decoded.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 
-use gltf::image::Format;
 use gltf::mesh::Mode;
 use gltf::texture::WrappingMode;
 
+use super::{MAX_TRIANGLES, MAX_VERTICES, linked, too_many_triangles};
 use crate::math::{Mat4, Vec2, Vec3, vec2, vec3};
 use crate::model::{Material, Mesh, Model, Vertex, flat_shaded};
-use crate::texture::{Texture, Wrap};
+use crate::texture::{MAX_TOTAL_TEXELS, Texture, Wrap};
 
 /// Deeper node trees than this are treated as broken.
 const MAX_DEPTH: usize = 128;
+/// Node visits allowed, counting every copy. A node that lists itself as
+/// its own child would otherwise be visited 2^128 times.
+const MAX_NODE_VISITS: usize = 1_000_000;
 
+/// Load a `.glb` or `.gltf` file. Files it names are looked for beside it.
 pub fn load_path(path: &Path) -> Result<Model, String> {
-    let (document, buffers, images) = gltf::import(path).map_err(|e| e.to_string())?;
-    build(&document, &buffers, &images)
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    load(&bytes, path.parent())
 }
 
-/// Load a `.glb` held in memory.
+/// Load a `.glb` held in memory. Any other file it names is refused.
 pub fn load_slice(bytes: &[u8]) -> Result<Model, String> {
-    let (document, buffers, images) = gltf::import_slice(bytes).map_err(|e| e.to_string())?;
-    build(&document, &buffers, &images)
+    load(bytes, None)
+}
+
+fn load(bytes: &[u8], folder: Option<&Path>) -> Result<Model, String> {
+    // The gltf crate panics on some malformed files instead of returning an
+    // error (an index past the end of a list, a buffer shorter than an
+    // accessor claims). Treat that as the broken file it is.
+    match quietly(|| read_and_build(bytes, folder)) {
+        Ok(result) => result,
+        Err(_) => Err("the file is malformed (the glTF reader gave up on it)".into()),
+    }
+}
+
+/// Run `f`, turning a panic into `Err` without the usual panic message.
+fn quietly<T>(f: impl FnOnce() -> T) -> std::thread::Result<T> {
+    use std::cell::Cell;
+    thread_local!(static QUIET: Cell<bool> = const { Cell::new(false) });
+    // The panic hook is shared by all threads, so it is set once and asks
+    // the panicking thread whether it is inside `quietly`.
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        let default = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if !QUIET.get() {
+                default(info);
+            }
+        }));
+    });
+    let was_quiet = QUIET.replace(true);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    QUIET.set(was_quiet);
+    result
+}
+
+fn read_and_build(bytes: &[u8], folder: Option<&Path>) -> Result<Model, String> {
+    let gltf::Gltf { document, mut blob } = gltf::Gltf::from_slice(bytes).map_err(|e| e.to_string())?;
+    let mut buffers = Vec::new();
+    for buffer in document.buffers() {
+        let mut data = match buffer.source() {
+            gltf::buffer::Source::Bin => blob.take().ok_or("the .glb file has no binary chunk")?,
+            gltf::buffer::Source::Uri(uri) => read_uri(uri, folder).map_err(|e| format!("buffer {}: {e}", buffer.index()))?,
+        };
+        if data.len() < buffer.length() {
+            return Err(format!("buffer {} is shorter than the file says", buffer.index()));
+        }
+        // Padded like the gltf crate's own loader does.
+        while !data.len().is_multiple_of(4) {
+            data.push(0);
+        }
+        buffers.push(data);
+    }
+    build(&document, &buffers, folder)
+}
+
+/// The bytes a glTF `uri` stands for: data written into the URI itself
+/// (`data:...;base64,...`), or a file beside the model.
+fn read_uri(uri: &str, folder: Option<&Path>) -> Result<Vec<u8>, String> {
+    if let Some(data) = uri.strip_prefix("data:") {
+        let (_, encoded) = data.split_once(";base64,").ok_or("only base64 data URIs are understood")?;
+        return base64(encoded).ok_or_else(|| "bad base64 data".into());
+    }
+    let folder = folder.ok_or("names another file, which a model held in memory cannot do")?;
+    // URIs write some characters in code: a space is %20.
+    let name = percent_decode(uri).ok_or_else(|| format!("{uri:?} is not a valid file name"))?;
+    linked::read(folder, &name)
+}
+
+/// Undo %XX codes. `None` if they spell something that is not UTF-8.
+fn percent_decode(uri: &str) -> Option<String> {
+    let mut out = Vec::with_capacity(uri.len());
+    let mut rest = uri.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        let code = tail.get(..2).and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
+        match (first, code) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                rest = &tail[2..];
+            }
+            // A lone % is kept as it is.
+            _ => {
+                out.push(first);
+                rest = tail;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Decode standard base64 (`A-Z a-z 0-9 + /`, `=` padding).
+fn base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut bits, mut count) = (0u32, 0);
+    for c in text.trim_end_matches('=').bytes() {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        // Each character carries 6 bits; every 8 collected make a byte.
+        bits = bits << 6 | value as u32;
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+        }
+    }
+    Some(out)
 }
 
 struct Builder<'a> {
-    buffers: &'a [gltf::buffer::Data],
-    images: &'a [gltf::image::Data],
+    document: &'a gltf::Document,
+    buffers: &'a [Vec<u8>],
+    /// Where files named by pictures are looked for.
+    folder: Option<&'a Path>,
     model: Model,
     /// Index of the material used by primitives that name none.
     default_material: usize,
     /// (image index, wrap) -> index into `model.textures`.
-    textures: HashMap<(usize, Wrap, Wrap), Option<usize>>,
+    textures: HashMap<(usize, Wrap, Wrap), usize>,
+    /// What is left of the limits on the whole model.
+    triangles_left: usize,
+    vertices_left: usize,
+    nodes_left: usize,
+    texels_left: usize,
 }
 
-fn build(
-    document: &gltf::Document,
-    buffers: &[gltf::buffer::Data],
-    images: &[gltf::image::Data],
-) -> Result<Model, String> {
-    let mut b = Builder { buffers, images, model: Model::default(), default_material: 0, textures: HashMap::new() };
+fn build(document: &gltf::Document, buffers: &[Vec<u8>], folder: Option<&Path>) -> Result<Model, String> {
+    let mut b = Builder {
+        document,
+        buffers,
+        folder,
+        model: Model::default(),
+        default_material: 0,
+        textures: HashMap::new(),
+        triangles_left: MAX_TRIANGLES,
+        vertices_left: MAX_VERTICES,
+        nodes_left: MAX_NODE_VISITS,
+        texels_left: MAX_TOTAL_TEXELS,
+    };
     for material in document.materials() {
-        let m = b.material(&material);
+        let m = b.material(&material)?;
         b.model.materials.push(m);
     }
     b.default_material = b.model.materials.len();
@@ -66,13 +198,13 @@ fn build(
     match document.default_scene().or_else(|| document.scenes().next()) {
         Some(scene) => {
             for node in scene.nodes() {
-                b.node(&node, Mat4::IDENTITY, 0);
+                b.node(&node, Mat4::IDENTITY, 0)?;
             }
         }
         // No scene at all: show every mesh where it was modelled.
         None => {
             for mesh in document.meshes() {
-                b.mesh(&mesh, Mat4::IDENTITY);
+                b.mesh(&mesh, Mat4::IDENTITY)?;
             }
         }
     }
@@ -80,14 +212,17 @@ fn build(
 }
 
 impl Builder<'_> {
-    fn material(&mut self, material: &gltf::Material) -> Material {
+    fn material(&mut self, material: &gltf::Material) -> Result<Material, String> {
         let pbr = material.pbr_metallic_roughness();
-        let texture = pbr.base_color_texture().and_then(|info| {
-            let texture = info.texture();
-            let sampler = texture.sampler();
-            self.texture(texture.source().index(), wrap(sampler.wrap_s()), wrap(sampler.wrap_t()))
-        });
-        Material {
+        let texture = match pbr.base_color_texture() {
+            Some(info) => {
+                let texture = info.texture();
+                let sampler = texture.sampler();
+                Some(self.texture(texture.source().index(), wrap(sampler.wrap_s()), wrap(sampler.wrap_t()))?)
+            }
+            None => None,
+        };
+        Ok(Material {
             base_color: pbr.base_color_factor(),
             texture,
             double_sided: material.double_sided(),
@@ -95,48 +230,73 @@ impl Builder<'_> {
                 gltf::material::AlphaMode::Mask => Some(material.alpha_cutoff().unwrap_or(0.5)),
                 _ => None,
             },
-        }
+        })
     }
 
-    /// Convert an image to a texture the first time it is needed.
-    fn texture(&mut self, image: usize, wrap_u: Wrap, wrap_v: Wrap) -> Option<usize> {
+    /// Decode a picture into a texture the first time it is needed.
+    fn texture(&mut self, image: usize, wrap_u: Wrap, wrap_v: Wrap) -> Result<usize, String> {
         if let Some(&known) = self.textures.get(&(image, wrap_u, wrap_v)) {
-            return known;
+            return Ok(known);
         }
-        let index = self.images.get(image).and_then(rgba8).map(|(width, height, texels)| {
-            let mut texture = Texture::from_rgba8(width, height, texels);
-            texture.wrap_u = wrap_u;
-            texture.wrap_v = wrap_v;
-            self.model.textures.push(texture);
-            self.model.textures.len() - 1
-        });
+        let bad = |e: String| format!("image {image}: {e}");
+        let source = self.document.images().nth(image).ok_or_else(|| bad("missing".into()))?.source();
+        let bytes: Cow<[u8]> = match source {
+            gltf::image::Source::View { view, .. } => {
+                let range = view.offset()..view.offset().saturating_add(view.length());
+                let bytes = self.buffers.get(view.buffer().index()).and_then(|b| b.get(range));
+                Cow::Borrowed(bytes.ok_or_else(|| bad("its data lies outside its buffer".into()))?)
+            }
+            gltf::image::Source::Uri { uri, .. } => Cow::Owned(read_uri(uri, self.folder).map_err(bad)?),
+        };
+        let mut texture = Texture::decode(&bytes, &mut self.texels_left).map_err(bad)?;
+        texture.wrap_u = wrap_u;
+        texture.wrap_v = wrap_v;
+        self.model.textures.push(texture);
+        let index = self.model.textures.len() - 1;
         self.textures.insert((image, wrap_u, wrap_v), index);
-        index
+        Ok(index)
     }
 
-    fn node(&mut self, node: &gltf::Node, parent: Mat4, depth: usize) {
+    fn node(&mut self, node: &gltf::Node, parent: Mat4, depth: usize) -> Result<(), String> {
         if depth > MAX_DEPTH {
-            return;
+            return Ok(());
         }
+        self.nodes_left = self.nodes_left.checked_sub(1).ok_or_else(|| {
+            format!("the scene places more than {MAX_NODE_VISITS} nodes (its node tree may loop back on itself)")
+        })?;
         // A child's placement is relative to its parent, so the parent's
         // matrix goes on the left: child first, then parent.
         let local = Mat4 { cols: node.transform().matrix() };
         let world = parent * local;
         if let Some(mesh) = node.mesh() {
-            self.mesh(&mesh, world);
+            self.mesh(&mesh, world)?;
         }
         for child in node.children() {
-            self.node(&child, world, depth + 1);
+            self.node(&child, world, depth + 1)?;
         }
+        Ok(())
     }
 
-    fn mesh(&mut self, mesh: &gltf::Mesh, world: Mat4) {
+    fn mesh(&mut self, mesh: &gltf::Mesh, world: Mat4) -> Result<(), String> {
         // A matrix that squashes the mesh flat leaves nothing to draw.
-        let Some(normal_matrix) = world.normal_matrix() else { return };
+        let Some(normal_matrix) = world.normal_matrix() else { return Ok(()) };
         let mirrored = world.determinant3() < 0.0;
 
         for primitive in mesh.primitives() {
-            let reader = primitive.reader(|buffer| self.buffers.get(buffer.index()).map(|d| &d.0[..]));
+            // Check the sizes the file states before reading anything: a
+            // file of a few hundred bytes can claim billions of vertices.
+            let vertices = primitive.attributes().map(|(_, a)| a.count()).max().unwrap_or(0);
+            let corners = primitive.indices().map_or(vertices, |a| a.count());
+            let triangles = match primitive.mode() {
+                Mode::Triangles => corners / 3,
+                Mode::TriangleStrip | Mode::TriangleFan => corners.saturating_sub(2),
+                _ => continue,
+            };
+            self.vertices_left =
+                self.vertices_left.checked_sub(vertices).ok_or_else(|| format!("the model has more than {MAX_VERTICES} vertices"))?;
+            self.triangles_left = self.triangles_left.checked_sub(triangles).ok_or_else(too_many_triangles)?;
+
+            let reader = primitive.reader(|buffer| self.buffers.get(buffer.index()).map(|d| &d[..]));
             let Some(positions) = reader.read_positions() else { continue };
             let positions: Vec<Vec3> =
                 positions.map(|p| world.transform_point(vec3(p[0], p[1], p[2]))).collect();
@@ -186,6 +346,7 @@ impl Builder<'_> {
             let material = material.index().unwrap_or(self.default_material);
             self.model.meshes.push(Mesh { vertices, indices, material });
         }
+        Ok(())
     }
 }
 
@@ -232,26 +393,6 @@ fn wrap(mode: WrappingMode) -> Wrap {
         WrappingMode::MirroredRepeat => Wrap::Mirror,
         WrappingMode::ClampToEdge => Wrap::Clamp,
     }
-}
-
-/// Convert a decoded image to RGBA bytes. `None` for the floating-point
-/// formats, which base-colour textures do not use.
-fn rgba8(image: &gltf::image::Data) -> Option<(usize, usize, Vec<[u8; 4]>)> {
-    let (width, height) = (image.width as usize, image.height as usize);
-    let p = &image.pixels;
-    // 16-bit channels are stored low byte first; keep the high byte.
-    let texels: Vec<[u8; 4]> = match image.format {
-        Format::R8 => p.iter().map(|&g| [g, g, g, 255]).collect(),
-        Format::R8G8 => p.as_chunks::<2>().0.iter().map(|c| [c[0], c[0], c[0], c[1]]).collect(),
-        Format::R8G8B8 => p.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2], 255]).collect(),
-        Format::R8G8B8A8 => p.as_chunks::<4>().0.to_vec(),
-        Format::R16 => p.as_chunks::<2>().0.iter().map(|c| [c[1], c[1], c[1], 255]).collect(),
-        Format::R16G16 => p.as_chunks::<4>().0.iter().map(|c| [c[1], c[1], c[1], c[3]]).collect(),
-        Format::R16G16B16 => p.as_chunks::<6>().0.iter().map(|c| [c[1], c[3], c[5], 255]).collect(),
-        Format::R16G16B16A16 => p.as_chunks::<8>().0.iter().map(|c| [c[1], c[3], c[5], c[7]]).collect(),
-        _ => return None,
-    };
-    (width > 0 && height > 0 && texels.len() == width * height).then_some((width, height, texels))
 }
 
 #[cfg(test)]
@@ -474,6 +615,141 @@ mod tests {
         assert_eq!(triangle_list(Mode::TriangleStrip, &[0, 1, 3, 2]), Some(vec![0, 1, 3, 3, 1, 2]));
         assert_eq!(triangle_list(Mode::Lines, &[0, 1, 2, 3]), None);
         assert_eq!(triangle_list(Mode::Triangles, &[0, 1, 2, 3]), Some(vec![0, 1, 2]), "a trailing partial triangle is dropped");
+    }
+
+    /// A .glb with one triangle whose primitive and accessors are given as
+    /// JSON fragments; buffer view 0 holds `TRIANGLE`.
+    fn custom_glb(nodes: &str, primitive: &str, accessors: &str, view_extra: &str) -> Vec<u8> {
+        let json = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{nodes}],
+            "meshes":[{{"primitives":[{primitive}]}}],"accessors":[{accessors}],
+            "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":36{view_extra}}}],"buffers":[{{"byteLength":36}}]}}"#
+        );
+        glb(&json, &floats(&TRIANGLE))
+    }
+
+    const POSITIONS: &str =
+        r#"{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}"#;
+
+    #[test]
+    fn a_node_that_is_its_own_child_is_refused_instead_of_filling_memory() {
+        // 464 bytes that used to take 3.5 GB in 5 seconds and then crash.
+        let bytes = custom_glb(r#"{"mesh":0,"children":[0,0]}"#, r#"{"attributes":{"POSITION":0}}"#, POSITIONS, "");
+        let err = load_slice(&bytes).err().expect("refused");
+        assert!(err.contains("loop back"), "{err}");
+    }
+
+    #[test]
+    fn counts_far_beyond_the_limits_are_refused_before_anything_is_read() {
+        // A sparse accessor may claim any count while storing almost nothing.
+        let huge = |count: u64, kind: &str| {
+            format!(
+                r#"{{"componentType":{},"count":{count},"type":"{kind}","min":[0,0,0],"max":[1,1,0],
+                "sparse":{{"count":1,"indices":{{"bufferView":0,"componentType":5125}},"values":{{"bufferView":0}}}}}}"#,
+                if kind == "SCALAR" { 5125 } else { 5126 }
+            )
+        };
+        let vertices = custom_glb(r#"{"mesh":0}"#, r#"{"attributes":{"POSITION":0}}"#, &huge(4_000_000_000, "VEC3"), "");
+        let err = load_slice(&vertices).err().expect("refused");
+        assert!(err.contains("vertices"), "{err}");
+        // Three corners but 200 million triangles listed as a fan.
+        let fan = custom_glb(
+            r#"{"mesh":0}"#,
+            r#"{"attributes":{"POSITION":0},"indices":1,"mode":6}"#,
+            &format!("{POSITIONS},{}", huge(200_000_000, "SCALAR")),
+            "",
+        );
+        let err = load_slice(&fan).err().expect("refused");
+        assert!(err.contains("triangles"), "{err}");
+    }
+
+    #[test]
+    fn a_file_the_gltf_library_panics_on_is_an_ordinary_error() {
+        // Positions packed 4 bytes apart when each needs 12: the gltf crate
+        // stops with an assertion instead of returning an error.
+        let bytes = custom_glb(r#"{"mesh":0}"#, r#"{"attributes":{"POSITION":0}}"#, POSITIONS, r#","byteStride":4"#);
+        let err = load_slice(&bytes).err().expect("refused");
+        assert!(err.contains("malformed"), "{err}");
+    }
+
+    #[test]
+    fn a_glb_header_claiming_four_gigabytes_is_an_error_not_an_allocation() {
+        let mut bytes = triangle_glb(r#"{"mesh":0}"#, "0", "{}", "");
+        bytes[8..12].copy_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+        bytes[12..16].copy_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+        assert!(load_slice(&bytes).is_err());
+    }
+
+    /// A folder of its own for a test that writes files.
+    fn scratch_folder(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("terminal-3d-viewer-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("data")).unwrap();
+        folder
+    }
+
+    #[test]
+    fn files_named_by_a_gltf_are_read_from_beside_it_including_subfolders() {
+        let folder = scratch_folder("gltf-split");
+        std::fs::write(folder.join("data").join("tri one.bin"), floats(&TRIANGLE)).unwrap();
+        std::fs::write(folder.join("data").join("paint.png"), four_colour_png()).unwrap();
+        let json = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"material":0}}]}}],
+            "materials":[{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}}],
+            "textures":[{{"source":0}}],"images":[{{"uri":"data/paint.png"}}],
+            "accessors":[{POSITIONS}],"bufferViews":[{{"buffer":0,"byteLength":36}}],
+            "buffers":[{{"byteLength":36,"uri":"data/tri%20one.bin"}}]}}"#
+        );
+        std::fs::write(folder.join("model.gltf"), json).unwrap();
+        let model = load_path(&folder.join("model.gltf"));
+        std::fs::remove_dir_all(&folder).unwrap();
+        let model = model.unwrap();
+        assert_eq!(model.triangle_count(), 1);
+        assert_eq!(model.textures.len(), 1);
+        assert_eq!(model.textures[0].width(), 2);
+    }
+
+    #[test]
+    fn a_gltf_naming_a_network_share_is_refused() {
+        let folder = scratch_folder("gltf-unc");
+        let with = |buffer_uri: &str, image_uri: &str| {
+            format!(
+                r#"{{"asset":{{"version":"2.0"}},"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],
+                "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"material":0}}]}}],
+                "materials":[{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}}],
+                "textures":[{{"source":0}}],"images":[{{"uri":"{image_uri}"}}],
+                "accessors":[{POSITIONS}],"bufferViews":[{{"buffer":0,"byteLength":36}}],
+                "buffers":[{{"byteLength":36,"uri":"{buffer_uri}"}}]}}"#
+            )
+        };
+        std::fs::write(folder.join("tri.bin"), floats(&TRIANGLE)).unwrap();
+        let mut errors = Vec::new();
+        for (buffer, image) in [
+            (r"\\\\127.0.0.1\\share\\tri.bin", "x.png"),
+            ("//127.0.0.1/share/tri.bin", "x.png"),
+            ("%5C%5C127.0.0.1%5Cshare%5Ctri.bin", "x.png"),
+            ("file:////127.0.0.1/share/tri.bin", "x.png"),
+            ("tri.bin", r"\\\\127.0.0.1\\share\\x.png"),
+            ("tri.bin", "%2F%2F127.0.0.1%2Fshare%2Fx.png"),
+        ] {
+            std::fs::write(folder.join("model.gltf"), with(buffer, image)).unwrap();
+            errors.push(load_path(&folder.join("model.gltf")).err().expect("refused"));
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+        for err in errors {
+            // Refused by name, not "network name not found" from Windows.
+            assert!(err.contains("refusing to open"), "{err}");
+        }
+    }
+
+    #[test]
+    fn base64_and_percent_codes_are_decoded() {
+        assert_eq!(base64("aGVsbG8gd29ybGQ="), Some(b"hello world".to_vec()));
+        assert_eq!(base64("AAEC/w"), Some(vec![0, 1, 2, 255]));
+        assert_eq!(base64("a b"), None);
+        assert_eq!(percent_decode("my%20file%2B1.bin").as_deref(), Some("my file+1.bin"));
+        assert_eq!(percent_decode("100%.bin").as_deref(), Some("100%.bin"));
+        assert_eq!(percent_decode("%FF.bin"), None, "not UTF-8: used to panic inside the gltf crate");
     }
 
     #[test]

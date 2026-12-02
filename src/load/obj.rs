@@ -23,9 +23,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use super::{MAX_TRIANGLES, linked, too_many_triangles};
 use crate::math::{Vec2, Vec3, vec2, vec3};
 use crate::model::{Material, Mesh, Model, Vertex, flat_shaded};
-use crate::texture::{Texture, srgb_to_linear};
+use crate::texture::{MAX_TOTAL_TEXELS, Texture, srgb_to_linear};
 
 /// The colour of faces that name no material.
 const DEFAULT_COLOR: [f32; 4] = [0.6, 0.6, 0.62, 1.0];
@@ -46,6 +47,10 @@ pub fn load_str(text: &str, folder: Option<&Path>) -> Result<Model, String> {
     // One group of faces per material, in order of first use.
     let mut groups: Vec<Group> = Vec::new();
     let mut current = 0usize;
+    let mut triangles = 0usize;
+    // Texture file name -> index in `model.textures`, so a picture shared by
+    // several materials is decoded once.
+    let mut pictures: HashMap<String, Option<usize>> = HashMap::new();
 
     for (number, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or("");
@@ -70,6 +75,10 @@ pub fn load_str(text: &str, folder: Option<&Path>) -> Result<Model, String> {
                 if corners.len() < 3 {
                     return Err(bad("a face needs at least three corners"));
                 }
+                triangles += corners.len() - 2;
+                if triangles > MAX_TRIANGLES {
+                    return Err(too_many_triangles());
+                }
                 let group = match groups.iter().position(|g| g.material == current) {
                     Some(i) => i,
                     None => {
@@ -84,9 +93,10 @@ pub fn load_str(text: &str, folder: Option<&Path>) -> Result<Model, String> {
             }
             "mtllib" => {
                 if let (Some(folder), Some(name)) = (folder, line.split_whitespace().nth(1))
-                    && let Ok(mtl) = std::fs::read_to_string(folder.join(name))
+                    && let Ok(mtl) = linked::read(folder, name)
                 {
-                    read_materials(&mtl, folder, &mut model, &mut material_names);
+                    let mtl = String::from_utf8_lossy(&mtl);
+                    read_materials(&mtl, folder, &mut model, &mut material_names, &mut pictures);
                 }
             }
             "usemtl" => current = words.next().and_then(|name| material_names.get(name)).copied().unwrap_or(0),
@@ -170,8 +180,15 @@ fn three<'a>(words: &mut impl Iterator<Item = &'a str>) -> Option<Vec3> {
 }
 
 /// Read a `.mtl` file: `newmtl name` starts a material, `Kd r g b` is its
-/// colour, `map_Kd file` its texture.
-fn read_materials(text: &str, folder: &Path, model: &mut Model, names: &mut HashMap<String, usize>) {
+/// colour, `map_Kd file` its texture. A texture that cannot be read, or is
+/// refused (see [`linked`]), leaves the plain colour.
+fn read_materials(
+    text: &str,
+    folder: &Path,
+    model: &mut Model,
+    names: &mut HashMap<String, usize>,
+    pictures: &mut HashMap<String, Option<usize>>,
+) {
     let mut current: Option<usize> = None;
     for line in text.lines() {
         let line = line.split('#').next().unwrap_or("");
@@ -192,16 +209,17 @@ fn read_materials(text: &str, folder: &Path, model: &mut Model, names: &mut Hash
             }
             (Some("map_Kd"), Some(i)) => {
                 // The file name is the last word; options may come before it.
-                if let Some(name) = words.last()
-                    && let Ok(picture) = image::open(folder.join(name))
-                {
-                    let picture = picture.to_rgba8();
-                    let (width, height) = (picture.width() as usize, picture.height() as usize);
-                    let texels = picture.as_raw().as_chunks::<4>().0.to_vec();
-                    if width > 0 && height > 0 {
-                        model.textures.push(Texture::from_rgba8(width, height, texels));
-                        model.materials[i].texture = Some(model.textures.len() - 1);
-                    }
+                if let Some(name) = words.last() {
+                    let texture = *pictures.entry(name.to_string()).or_insert_with(|| {
+                        let used: usize = model.textures.iter().map(|t| t.width() * t.height()).sum();
+                        let mut texels_left = MAX_TOTAL_TEXELS.saturating_sub(used);
+                        let texture = linked::read(folder, name).and_then(|bytes| Texture::decode(&bytes, &mut texels_left));
+                        texture.ok().map(|t| {
+                            model.textures.push(t);
+                            model.textures.len() - 1
+                        })
+                    });
+                    model.materials[i].texture = texture;
                 }
             }
             _ => {}
@@ -311,5 +329,38 @@ f 1/1/1 2/2/1 3/3/1 4/4/1
         // material, both fall back to the default.
         assert_eq!(by_material(0).indices.len(), 6 + 3);
         assert_eq!(model.materials[0].base_color, DEFAULT_COLOR);
+    }
+
+    #[test]
+    fn material_files_and_textures_may_sit_in_other_folders_but_not_on_a_network_share() {
+        let folder = std::env::temp_dir().join(format!("terminal-3d-viewer-obj-paths-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("model")).unwrap();
+        std::fs::create_dir_all(folder.join("maps")).unwrap();
+        image::save_buffer(folder.join("maps").join("paint.png"), &[255, 0, 0], 1, 1, image::ColorType::Rgb8).unwrap();
+        // Three materials share one picture; one names a network share.
+        std::fs::write(
+            folder.join("maps").join("shapes.mtl"),
+            "newmtl a\nmap_Kd ../maps/paint.png\nnewmtl b\nmap_Kd paint.png\nnewmtl c\nmap_Kd -bm 1 ../maps/paint.png\n\
+             newmtl d\nmap_Kd \\\\127.0.0.1\\share\\paint.png\n",
+        )
+        .unwrap();
+        let obj = format!("mtllib ../maps/shapes.mtl\n{SQUARE}");
+        std::fs::write(folder.join("model").join("shapes.obj"), obj).unwrap();
+        let model = load_path(&folder.join("model").join("shapes.obj"));
+        std::fs::remove_dir_all(&folder).unwrap();
+        let model = model.unwrap();
+
+        // Materials 1..=4 are a, b, c, d. Names are taken relative to the
+        // model's folder, so "paint.png" alone is not found.
+        let textures: Vec<Option<usize>> = model.materials[1..].iter().map(|m| m.texture).collect();
+        assert_eq!(textures, [Some(0), None, Some(0), None]);
+        assert_eq!(model.textures.len(), 1, "the shared picture is decoded once");
+    }
+
+    #[test]
+    fn a_face_with_more_triangles_than_the_limit_is_refused() {
+        let text = format!("v 0 0 0\nv 1 0 0\nv 0 1 0\nf{}\n", " 1 2 3".repeat(MAX_TRIANGLES / 3 + 2));
+        let err = load_str(&text, None).err().expect("refused");
+        assert!(err.contains("too large"), "{err}");
     }
 }

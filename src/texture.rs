@@ -12,6 +12,14 @@
 
 use std::sync::OnceLock;
 
+/// The widest or tallest picture accepted. A terminal shows a few hundred
+/// pixels across, so even this is far more detail than can be seen.
+pub const MAX_SIDE: u32 = 8192;
+/// Pixels allowed across all of a model's pictures: one of `MAX_SIDE` x
+/// `MAX_SIDE`, or sixteen 2048 x 2048 ones like DamagedHelmet's. Stored at
+/// 4 bytes per pixel plus a third for the smaller copies, that is 360 MB.
+pub const MAX_TOTAL_TEXELS: usize = (MAX_SIDE * MAX_SIDE) as usize;
+
 /// What to do with texture coordinates outside 0..1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Wrap {
@@ -87,6 +95,30 @@ impl Texture {
             levels.push(next);
         }
         Texture { levels, wrap_u: Wrap::Repeat, wrap_v: Wrap::Repeat }
+    }
+
+    /// Decode a PNG or JPEG file held in memory.
+    ///
+    /// A picture file can be tiny yet unpack to gigabytes (a 0.5 MB PNG of
+    /// 11 500 x 11 500 plain pixels needs 500 MB), so its size is read from
+    /// its header first. Pictures wider or taller than [`MAX_SIDE`] are
+    /// refused, and so is one that would take the model's pictures past
+    /// `texels_left` pixels in total, which is then reduced by its size.
+    pub fn decode(bytes: &[u8], texels_left: &mut usize) -> Result<Texture, String> {
+        let reader =
+            || image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string());
+        let (width, height) = reader()?.into_dimensions().map_err(|e| e.to_string())?;
+        let texels = width as usize * height as usize;
+        if width > MAX_SIDE || height > MAX_SIDE || texels > *texels_left {
+            return Err(format!("picture too large ({width}x{height})"));
+        }
+        let picture = reader()?.decode().map_err(|e| e.to_string())?.to_rgba8();
+        let (width, height) = (picture.width() as usize, picture.height() as usize);
+        if width * height == 0 || width * height > *texels_left {
+            return Err("picture is empty or not the size its header says".into());
+        }
+        *texels_left -= width * height;
+        Ok(Texture::from_rgba8(width, height, picture.as_raw().as_chunks::<4>().0.to_vec()))
     }
 
     pub fn width(&self) -> usize {
@@ -295,5 +327,33 @@ mod tests {
         for u in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e30] {
             let _ = t.sample(u, u, 0);
         }
+    }
+
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        let pixels = vec![200u8; (width * height * 3) as usize];
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::write_buffer_with_format(&mut out, &pixels, width, height, image::ColorType::Rgb8, image::ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn decoding_spends_from_the_pixel_allowance_and_stops_when_it_runs_out() {
+        let picture = png(4, 4);
+        let mut left = 40;
+        assert_eq!(Texture::decode(&picture, &mut left).unwrap().width(), 4);
+        assert_eq!(Texture::decode(&picture, &mut left).unwrap().height(), 4);
+        assert_eq!(left, 8);
+        assert!(Texture::decode(&picture, &mut left).is_err(), "only 8 pixels were left");
+        assert_eq!(left, 8);
+    }
+
+    #[test]
+    fn a_picture_wider_than_the_limit_is_refused_from_its_header() {
+        // 8193 x 1 is tiny, but a picture header can claim any size.
+        let mut no_limit = usize::MAX;
+        let err = Texture::decode(&png(MAX_SIDE + 1, 1), &mut no_limit).err().unwrap();
+        assert!(err.contains("too large"), "{err}");
+        assert!(Texture::decode(b"not a picture", &mut 100).is_err());
     }
 }
