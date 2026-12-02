@@ -109,8 +109,11 @@ impl Texture {
             || image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string());
         let (width, height) = reader()?.into_dimensions().map_err(|e| e.to_string())?;
         let texels = width as usize * height as usize;
-        if width > MAX_SIDE || height > MAX_SIDE || texels > *texels_left {
-            return Err(format!("picture too large ({width}x{height})"));
+        if width > MAX_SIDE || height > MAX_SIDE {
+            return Err(format!("picture too large ({width}x{height}; the limit is {MAX_SIDE} a side)"));
+        }
+        if texels > *texels_left {
+            return Err(format!("too many large pictures (more than {MAX_TOTAL_TEXELS} pixels in all)"));
         }
         let picture = reader()?.decode().map_err(|e| e.to_string())?.to_rgba8();
         let (width, height) = (picture.width() as usize, picture.height() as usize);
@@ -344,7 +347,8 @@ mod tests {
         assert_eq!(Texture::decode(&picture, &mut left).unwrap().width(), 4);
         assert_eq!(Texture::decode(&picture, &mut left).unwrap().height(), 4);
         assert_eq!(left, 8);
-        assert!(Texture::decode(&picture, &mut left).is_err(), "only 8 pixels were left");
+        let err = Texture::decode(&picture, &mut left).err().expect("only 8 pixels were left");
+        assert!(err.contains("in all"), "{err}");
         assert_eq!(left, 8);
     }
 
