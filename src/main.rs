@@ -15,14 +15,15 @@ fn main() -> ExitCode {
     let options = match cli::parse(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(message) => {
-            eprintln!("error: {message}\n\n{}", cli::USAGE);
+            eprintln!("error: {}\n\n{}", cli::printable(&message), cli::USAGE);
             return ExitCode::from(2);
         }
     };
     match run(&options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("error: {message}");
+            // Errors can quote the model file, so they are made printable.
+            eprintln!("error: {}", cli::printable(&message));
             ExitCode::FAILURE
         }
     }
@@ -66,7 +67,7 @@ fn ansi(scene: &mut Scene, options: &Options, path: &Path) -> Result<(), String>
     std::fs::write(path, &out).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     println!(
         "{}: {width}x{height} pixels as {width}x{} cells, {} bytes",
-        path.display(),
+        cli::printable(&path.display().to_string()),
         height.div_ceil(2),
         sent.bytes
     );
@@ -83,7 +84,7 @@ fn snapshot(scene: &mut Scene, options: &Options, path: &Path) -> Result<(), Str
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     println!(
         "{}: {width}x{height} pixels, {} of {} triangles drawn",
-        path.display(),
+        cli::printable(&path.display().to_string()),
         stats.drawn,
         stats.triangles
     );

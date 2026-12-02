@@ -149,6 +149,16 @@ fn parse_size(text: &str, rows_to_pixels: usize) -> Result<(usize, usize), Strin
     Ok((w, h))
 }
 
+/// `text` made safe to print: control characters are shown as codes such
+/// as `\u{1b}` instead of being sent to the terminal.
+///
+/// Messages can quote text from inside a model file, and a terminal acts on
+/// control characters: ESC ] 0 ; ... sets the window title, ESC ] 52 ; ...
+/// writes to the clipboard, and cursor moves can print over a real error.
+pub fn printable(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() { c.escape_unicode().to_string() } else { c.to_string() }).collect()
+}
+
 fn parse_number(text: &str, name: &str) -> Result<f32, String> {
     match text.trim().parse::<f32>() {
         Ok(n) if n.is_finite() => Ok(n),
@@ -223,6 +233,14 @@ mod tests {
         ] {
             assert!(parse_str(line).is_err(), "accepted {line:?}");
         }
+    }
+
+    #[test]
+    fn terminal_control_codes_are_printed_as_text() {
+        let clipboard_write = "glTF\u{1b}]52;c;ZWNobw==\u{7}\r\u{1b}[2K\u{9b}1A loaded OK";
+        let shown = printable(clipboard_write);
+        assert_eq!(shown, r"glTF\u{1b}]52;c;ZWNobw==\u{7}\u{d}\u{1b}[2K\u{9b}1A loaded OK");
+        assert_eq!(printable(r"C:\models\héllo wörld.glb"), r"C:\models\héllo wörld.glb");
     }
 
     #[test]
