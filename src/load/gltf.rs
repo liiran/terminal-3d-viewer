@@ -165,8 +165,9 @@ struct Builder<'a> {
     model: Model,
     /// Index of the material used by primitives that name none.
     default_material: usize,
-    /// (image index, wrap) -> index into `model.textures`.
-    textures: HashMap<(usize, Wrap, Wrap), usize>,
+    /// (image index, wrap) -> index into `model.textures`, or `None` for a
+    /// picture left out because the model's pictures were already too large.
+    textures: HashMap<(usize, Wrap, Wrap), Option<usize>>,
     /// What is left of the limits on the whole model.
     triangles_left: usize,
     vertices_left: usize,
@@ -218,7 +219,7 @@ impl Builder<'_> {
             Some(info) => {
                 let texture = info.texture();
                 let sampler = texture.sampler();
-                Some(self.texture(texture.source().index(), wrap(sampler.wrap_s()), wrap(sampler.wrap_t()))?)
+                self.texture(texture.source().index(), wrap(sampler.wrap_s()), wrap(sampler.wrap_t()))?
             }
             None => None,
         };
@@ -233,8 +234,9 @@ impl Builder<'_> {
         })
     }
 
-    /// Decode a picture into a texture the first time it is needed.
-    fn texture(&mut self, image: usize, wrap_u: Wrap, wrap_v: Wrap) -> Result<usize, String> {
+    /// Decode a picture into a texture the first time it is needed. `None`
+    /// when the model's pictures together are too large to take this one too.
+    fn texture(&mut self, image: usize, wrap_u: Wrap, wrap_v: Wrap) -> Result<Option<usize>, String> {
         if let Some(&known) = self.textures.get(&(image, wrap_u, wrap_v)) {
             return Ok(known);
         }
@@ -248,11 +250,12 @@ impl Builder<'_> {
             }
             gltf::image::Source::Uri { uri, .. } => Cow::Owned(read_uri(uri, self.folder).map_err(bad)?),
         };
-        let mut texture = Texture::decode(&bytes, &mut self.texels_left).map_err(bad)?;
-        texture.wrap_u = wrap_u;
-        texture.wrap_v = wrap_v;
-        self.model.textures.push(texture);
-        let index = self.model.textures.len() - 1;
+        let index = Texture::decode(&bytes, &mut self.texels_left).map_err(bad)?.map(|mut texture| {
+            texture.wrap_u = wrap_u;
+            texture.wrap_v = wrap_v;
+            self.model.textures.push(texture);
+            self.model.textures.len() - 1
+        });
         self.textures.insert((image, wrap_u, wrap_v), index);
         Ok(index)
     }

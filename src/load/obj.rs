@@ -214,7 +214,7 @@ fn read_materials(
                         let used: usize = model.textures.iter().map(|t| t.width() * t.height()).sum();
                         let mut texels_left = MAX_TOTAL_TEXELS.saturating_sub(used);
                         let texture = linked::read(folder, name).and_then(|bytes| Texture::decode(&bytes, &mut texels_left));
-                        texture.ok().map(|t| {
+                        texture.ok().flatten().map(|t| {
                             model.textures.push(t);
                             model.textures.len() - 1
                         })

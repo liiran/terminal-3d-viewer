@@ -102,9 +102,11 @@ impl Texture {
     /// A picture file can be tiny yet unpack to gigabytes (a 0.5 MB PNG of
     /// 11 500 x 11 500 plain pixels needs 500 MB), so its size is read from
     /// its header first. Pictures wider or taller than [`MAX_SIDE`] are
-    /// refused, and so is one that would take the model's pictures past
-    /// `texels_left` pixels in total, which is then reduced by its size.
-    pub fn decode(bytes: &[u8], texels_left: &mut usize) -> Result<Texture, String> {
+    /// refused. A picture that would take the model's pictures past
+    /// `texels_left` pixels in total gives `Ok(None)`: it is left out and that
+    /// part of the model is drawn in its plain colour. Otherwise
+    /// `texels_left` is reduced by the picture's size.
+    pub fn decode(bytes: &[u8], texels_left: &mut usize) -> Result<Option<Texture>, String> {
         let reader =
             || image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string());
         let (width, height) = reader()?.into_dimensions().map_err(|e| e.to_string())?;
@@ -113,7 +115,7 @@ impl Texture {
             return Err(format!("picture too large ({width}x{height}; the limit is {MAX_SIDE} a side)"));
         }
         if texels > *texels_left {
-            return Err(format!("too many large pictures (more than {MAX_TOTAL_TEXELS} pixels in all)"));
+            return Ok(None);
         }
         let picture = reader()?.decode().map_err(|e| e.to_string())?.to_rgba8();
         let (width, height) = (picture.width() as usize, picture.height() as usize);
@@ -121,7 +123,7 @@ impl Texture {
             return Err("picture is empty or not the size its header says".into());
         }
         *texels_left -= width * height;
-        Ok(Texture::from_rgba8(width, height, picture.as_raw().as_chunks::<4>().0.to_vec()))
+        Ok(Some(Texture::from_rgba8(width, height, picture.as_raw().as_chunks::<4>().0.to_vec())))
     }
 
     pub fn width(&self) -> usize {
@@ -341,14 +343,13 @@ mod tests {
     }
 
     #[test]
-    fn decoding_spends_from_the_pixel_allowance_and_stops_when_it_runs_out() {
+    fn decoding_spends_from_the_pixel_allowance_and_skips_pictures_once_it_runs_out() {
         let picture = png(4, 4);
         let mut left = 40;
-        assert_eq!(Texture::decode(&picture, &mut left).unwrap().width(), 4);
-        assert_eq!(Texture::decode(&picture, &mut left).unwrap().height(), 4);
+        assert_eq!(Texture::decode(&picture, &mut left).unwrap().unwrap().width(), 4);
+        assert_eq!(Texture::decode(&picture, &mut left).unwrap().unwrap().height(), 4);
         assert_eq!(left, 8);
-        let err = Texture::decode(&picture, &mut left).err().expect("only 8 pixels were left");
-        assert!(err.contains("in all"), "{err}");
+        assert!(Texture::decode(&picture, &mut left).unwrap().is_none(), "only 8 pixels were left");
         assert_eq!(left, 8);
     }
 
