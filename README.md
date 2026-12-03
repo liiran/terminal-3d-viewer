@@ -142,7 +142,8 @@ with a short message.
   the up axis.
 - **More than one thread.** One core does all the work.
 - **Very large models:** over 4 million triangles, or textures over 8192
-  pixels a side.
+  pixels a side. Parts past 65,536 materials or 1,024 pictures are drawn
+  in plain colour.
 - **Files named by a full path** such as `C:\...` inside a model. Its
   textures must sit beside it (such as `textures/a.png`).
 
@@ -168,7 +169,7 @@ not to share or reuse.
 
 ## How it is tested
 
-- **114 automated tests** (`cargo test`), all checking behaviour: for
+- **121 automated tests** (`cargo test`), all checking behaviour: for
   example, triangles sharing an edge cover every pixel exactly once, the
   nearer surface wins in either drawing order, textures come out the right
   way round, and a pretend terminal fed only the changed cells always shows
