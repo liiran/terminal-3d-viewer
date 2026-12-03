@@ -1,6 +1,6 @@
 //! Command-line arguments.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::camera::View;
 
@@ -135,6 +135,18 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
     }
 }
 
+/// Refuse an output file that is the model itself, as in
+/// `model.obj --ansi model.obj`, which would replace the model with a picture.
+/// The paths are compared as written and, when both exist, as full paths, so
+/// `./model.obj` or `models/../model.obj` are caught too.
+pub fn check_output(model: &Path, output: &Path) -> Result<(), String> {
+    let same = model == output || matches!((model.canonicalize(), output.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    if same {
+        return Err(format!("{} is the model file; choose another file to write to", output.display()));
+    }
+    Ok(())
+}
+
 /// Parse "200x120". `rows_to_pixels` is 2 when the height counts character
 /// rows, each of which shows two pixels.
 fn parse_size(text: &str, rows_to_pixels: usize) -> Result<(usize, usize), String> {
@@ -241,6 +253,25 @@ mod tests {
         let shown = printable(clipboard_write);
         assert_eq!(shown, r"glTF\u{1b}]52;c;ZWNobw==\u{7}\u{d}\u{1b}[2K\u{9b}1A loaded OK");
         assert_eq!(printable(r"C:\models\héllo wörld.glb"), r"C:\models\héllo wörld.glb");
+    }
+
+    #[test]
+    fn writing_over_the_model_file_is_refused_however_it_is_spelled() {
+        let folder = std::env::temp_dir().join(format!("terminal-3d-viewer-cli-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("sub")).unwrap();
+        let model = folder.join("model.obj");
+        std::fs::write(&model, "v 0 0 0\n").unwrap();
+        std::fs::write(folder.join("old.txt"), "an earlier frame").unwrap();
+        let results = [
+            check_output(&model, &model),
+            check_output(&model, &folder.join(".").join("model.obj")),
+            check_output(&model, &folder.join("sub").join("..").join("model.obj")),
+            check_output(&model, &folder.join("frame.txt")),
+            check_output(&model, &folder.join("old.txt")),
+        ];
+        std::fs::remove_dir_all(&folder).unwrap();
+        let refused: Vec<bool> = results.iter().map(|r| r.is_err()).collect();
+        assert_eq!(refused, [true, true, true, false, false]);
     }
 
     #[test]

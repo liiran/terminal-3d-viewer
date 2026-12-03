@@ -34,6 +34,9 @@ fn run(options: &Options) -> Result<(), String> {
         print!("{}", cli::USAGE);
         return Ok(());
     }
+    if let (Some(model), Mode::Snapshot(output) | Mode::Ansi(output)) = (&options.model, &options.mode) {
+        cli::check_output(model, output)?;
+    }
     let mut scene = Scene::new(load_model(options)?)?;
     match &options.mode {
         Mode::Snapshot(path) => snapshot(&mut scene, options, path),
