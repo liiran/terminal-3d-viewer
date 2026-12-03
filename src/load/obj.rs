@@ -51,6 +51,8 @@ pub fn load_str(text: &str, folder: Option<&Path>) -> Result<Model, String> {
     let mut material_names: HashMap<String, usize> = HashMap::new();
     // One group of faces per material, in order of first use.
     let mut groups: Vec<Group> = Vec::new();
+    // Material -> its place in `groups`.
+    let mut group_of: HashMap<usize, usize> = HashMap::new();
     let mut current = 0usize;
     let mut triangles = 0usize;
     let mut pictures = Pictures { by_name: HashMap::new(), texels_left: MAX_TOTAL_TEXELS };
@@ -84,13 +86,10 @@ pub fn load_str(text: &str, folder: Option<&Path>) -> Result<Model, String> {
                 if triangles > MAX_TRIANGLES {
                     return Err(too_many_triangles());
                 }
-                let group = match groups.iter().position(|g| g.material == current) {
-                    Some(i) => i,
-                    None => {
-                        groups.push(Group { material: current, corners: Vec::new() });
-                        groups.len() - 1
-                    }
-                };
+                let group = *group_of.entry(current).or_insert_with(|| {
+                    groups.push(Group { material: current, corners: Vec::new() });
+                    groups.len() - 1
+                });
                 // Split a many-cornered face into a fan of triangles.
                 for i in 1..corners.len() - 1 {
                     groups[group].corners.extend([corners[0], corners[i], corners[i + 1]]);
@@ -404,6 +403,20 @@ f 1/1/1 2/2/1 3/3/1 4/4/1
         let crowded = crowded.unwrap();
         assert_eq!(crowded.materials.len(), 1 + MAX_MATERIALS);
         assert!(crowded.meshes.iter().all(|m| m.material == 0), "the material past the limit falls back to grey");
+    }
+
+    #[test]
+    fn faces_are_gathered_by_material_however_often_it_changes() {
+        let folder = std::env::temp_dir().join(format!("terminal-3d-viewer-obj-groups-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("m.mtl"), "newmtl a\nnewmtl b\nnewmtl c\n").unwrap();
+        let faces: String = (0..3000).map(|i| format!("usemtl {}\nf 1 2 3\n", ["b", "a", "c"][i % 3])).collect();
+        let model = load_str(&format!("mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\n{faces}"), Some(&folder));
+        std::fs::remove_dir_all(&folder).unwrap();
+        let model = model.unwrap();
+        // One mesh per material, in order of first use: b, a, c.
+        let meshes: Vec<(usize, usize)> = model.meshes.iter().map(|m| (m.material, m.indices.len())).collect();
+        assert_eq!(meshes, [(2, 3000), (1, 3000), (3, 3000)]);
     }
 
     #[test]
