@@ -2,6 +2,8 @@
 name = "terminal-3d-viewer"
 version = "0.1.0"
 edition = "2024"
+# let-chains and slice::as_chunks, and the image crate, need 1.88.
+rust-version = "1.88"
 description = "A 3D model viewer for the terminal with a hand-written software rasterizer"
 publish = false
 
