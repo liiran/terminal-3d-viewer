@@ -22,7 +22,12 @@
 //! file:///x  http://x                           anything with a scheme
 //! ```
 
+use std::io::Read;
 use std::path::Path;
+
+/// The largest file a model may name. DamagedHelmet, with all its pictures,
+/// is under 4 MB.
+const MAX_FILE_BYTES: u64 = 1 << 30;
 
 /// Read the file `name` from `folder`, the model's own folder.
 pub fn read(folder: &Path, name: &str) -> Result<Vec<u8>, String> {
@@ -32,7 +37,37 @@ pub fn read(folder: &Path, name: &str) -> Result<Vec<u8>, String> {
              by a relative path such as \"textures/a.png\""
         ));
     }
-    std::fs::read(folder.join(name)).map_err(|e| format!("cannot read {name:?}: {e}"))
+    read_file(&folder.join(name), MAX_FILE_BYTES).map_err(|e| format!("cannot read {name:?}: {e}"))
+}
+
+/// Read an ordinary file of at most `limit` bytes.
+///
+/// A relative name can still climb to things that are not files: on Linux,
+/// `../../dev/zero` never ends, and `../../dev/tty` or a named pipe waits for
+/// input forever. So the name is looked up first (which does not wait), and
+/// only an ordinary file is opened.
+fn read_file(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    let not_a_file = || "it is not an ordinary file".to_string();
+    if !std::fs::metadata(path).map_err(|e| e.to_string())?.is_file() {
+        return Err(not_a_file());
+    }
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    // Checked again on the opened file, in case the name changed meanwhile.
+    let size = file.metadata().map_err(|e| e.to_string())?;
+    if !size.is_file() {
+        return Err(not_a_file());
+    }
+    let too_large = || format!("it is larger than {} MB", limit >> 20);
+    if size.len() > limit {
+        return Err(too_large());
+    }
+    // The file may grow while it is read, so the limit is applied here too.
+    let mut bytes = Vec::with_capacity(size.len() as usize);
+    file.take(limit + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > limit {
+        return Err(too_large());
+    }
+    Ok(bytes)
 }
 
 /// True for names made only of ordinary folder and file names, joined by
@@ -111,5 +146,32 @@ mod tests {
         // would say the file is missing instead of refusing it.
         let err = read(Path::new("no-such-folder"), r"\\127.0.0.1\share\x.bin").unwrap_err();
         assert!(err.starts_with("refusing to open"), "{err}");
+    }
+
+    #[test]
+    fn only_ordinary_files_within_the_size_limit_are_read() {
+        let folder = std::env::temp_dir().join(format!("terminal-3d-viewer-linked-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("textures")).unwrap();
+        std::fs::write(folder.join("ten.bin"), [7u8; 10]).unwrap();
+        let folder_err = read(&folder, "textures");
+        let exact = read_file(&folder.join("ten.bin"), 10);
+        let over = read_file(&folder.join("ten.bin"), 9);
+        std::fs::remove_dir_all(&folder).unwrap();
+
+        assert!(folder_err.unwrap_err().contains("not an ordinary file"));
+        assert_eq!(exact.unwrap(), [7u8; 10]);
+        // Refused, not cut short to the first 9 bytes.
+        assert!(over.unwrap_err().contains("larger than"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn devices_reached_by_climbing_out_of_the_folder_are_refused_without_reading() {
+        // /dev/zero never ends; /dev/tty would wait for typing.
+        let climb = "../".repeat(40);
+        for device in ["dev/zero", "dev/null"] {
+            let err = read(&std::env::temp_dir(), &format!("{climb}{device}")).unwrap_err();
+            assert!(err.contains("not an ordinary file"), "{device}: {err}");
+        }
     }
 }
