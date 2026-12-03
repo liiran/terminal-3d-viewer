@@ -36,6 +36,10 @@ const MAX_DEPTH: usize = 128;
 /// Node visits allowed, counting every copy. A node that lists itself as
 /// its own child would otherwise be visited 2^128 times.
 const MAX_NODE_VISITS: usize = 1_000_000;
+/// Mesh parts ("primitives") placed, counting every copy, including points
+/// and lines that are skipped. A looping node whose mesh has thousands of
+/// parts would otherwise take minutes while staying under the node limit.
+const MAX_PRIMITIVE_PLACEMENTS: usize = 1_000_000;
 
 /// Load a `.glb` or `.gltf` file. Files it names are looked for beside it.
 pub fn load_path(path: &Path) -> Result<Model, String> {
@@ -172,6 +176,7 @@ struct Builder<'a> {
     triangles_left: usize,
     vertices_left: usize,
     nodes_left: usize,
+    primitives_left: usize,
     texels_left: usize,
 }
 
@@ -186,6 +191,7 @@ fn build(document: &gltf::Document, buffers: &[Vec<u8>], folder: Option<&Path>) 
         triangles_left: MAX_TRIANGLES,
         vertices_left: MAX_VERTICES,
         nodes_left: MAX_NODE_VISITS,
+        primitives_left: MAX_PRIMITIVE_PLACEMENTS,
         texels_left: MAX_TOTAL_TEXELS,
     };
     for material in document.materials() {
@@ -286,6 +292,12 @@ impl Builder<'_> {
         let mirrored = world.determinant3() < 0.0;
 
         for primitive in mesh.primitives() {
+            self.primitives_left = self.primitives_left.checked_sub(1).ok_or_else(|| {
+                format!(
+                    "the scene places more than {MAX_PRIMITIVE_PLACEMENTS} mesh parts \
+                     (its node tree may loop back on itself)"
+                )
+            })?;
             // Check the sizes the file states before reading anything: a
             // file of a few hundred bytes can claim billions of vertices.
             let vertices = primitive.attributes().map(|(_, a)| a.count()).max().unwrap_or(0);
@@ -640,6 +652,19 @@ mod tests {
         let bytes = custom_glb(r#"{"mesh":0,"children":[0,0]}"#, r#"{"attributes":{"POSITION":0}}"#, POSITIONS, "");
         let err = load_slice(&bytes).err().expect("refused");
         assert!(err.contains("loop back"), "{err}");
+    }
+
+    #[test]
+    fn a_looping_node_whose_mesh_has_many_skipped_parts_is_refused_early() {
+        // Point primitives are not drawn, so they used to cost nothing
+        // against the limits: 5,000 of them under a looping node took 38 s.
+        let points = vec![r#"{"attributes":{"POSITION":0},"mode":0}"#; 50].join(",");
+        let bytes = custom_glb(r#"{"mesh":0,"children":[0,0]}"#, &points, POSITIONS, "");
+        let err = load_slice(&bytes).err().expect("refused");
+        assert!(err.contains("mesh parts"), "{err}");
+        // Without the loop, the same parts load (as nothing to draw).
+        let once = custom_glb(r#"{"mesh":0}"#, &points, POSITIONS, "");
+        assert_eq!(load_slice(&once).unwrap().triangle_count(), 0);
     }
 
     #[test]
