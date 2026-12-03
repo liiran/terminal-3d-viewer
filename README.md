@@ -118,6 +118,9 @@ more.
 - **Drawing:** one light plus ambient light, perspective-correct textures,
   depth buffer, clipping.
 
+It is meant for ordinary, working model files. A broken one is refused
+with a short message.
+
 **Not supported**
 
 - **Animation.** Animated models are shown standing still.
@@ -138,6 +141,10 @@ more.
 - **Y-up STL files** lie on their back; there is no option yet to change
   the up axis.
 - **More than one thread.** One core does all the work.
+- **Very large models:** over 4 million triangles, or textures over 8192
+  pixels a side.
+- **Files named by a full path** such as `C:\...` inside a model. Its
+  textures must sit beside it (such as `textures/a.png`).
 
 ## Where to get models
 
@@ -161,7 +168,7 @@ not to share or reuse.
 
 ## How it is tested
 
-- **99 automated tests** (`cargo test`), all checking behaviour: for
+- **114 automated tests** (`cargo test`), all checking behaviour: for
   example, triangles sharing an edge cover every pixel exactly once, the
   nearer surface wins in either drawing order, textures come out the right
   way round, and a pretend terminal fed only the changed cells always shows
