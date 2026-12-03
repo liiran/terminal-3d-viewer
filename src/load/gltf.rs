@@ -1,8 +1,8 @@
 //! Loading glTF files (`.glb` and `.gltf`).
 //!
-//! The `gltf` crate does the parsing: it reads the file's JSON description,
-//! hands back the raw binary buffers and decodes the embedded images. This
-//! module walks what it found and turns it into a [`Model`]:
+//! The `gltf` crate reads the file's JSON description and finds the binary
+//! part of a `.glb`. This module fetches the data that description points
+//! to, decodes the pictures it needs and turns the whole into a [`Model`]:
 //!
 //! - **Scene and nodes.** A glTF file is a tree of "nodes". Each node can
 //!   carry a mesh and a placement (move, rotate, scale) relative to its
