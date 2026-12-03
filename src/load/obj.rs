@@ -20,7 +20,7 @@
 //! rest of this program (like glTF) has it at the top-left. The second
 //! texture coordinate is flipped on loading.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::{MAX_TRIANGLES, linked, too_many_triangles};
@@ -30,6 +30,11 @@ use crate::texture::{MAX_TOTAL_TEXELS, Texture, srgb_to_linear};
 
 /// The colour of faces that name no material.
 const DEFAULT_COLOR: [f32; 4] = [0.6, 0.6, 0.62, 1.0];
+/// Materials kept from a model's material files; later ones are ignored and
+/// their faces drawn in the default grey. Real models have tens or hundreds.
+const MAX_MATERIALS: usize = 65_536;
+/// Different material files one OBJ may name. Most name one.
+const MAX_MATERIAL_FILES: usize = 64;
 
 pub fn load_path(path: &Path) -> Result<Model, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
@@ -51,6 +56,8 @@ pub fn load_str(text: &str, folder: Option<&Path>) -> Result<Model, String> {
     // Texture file name -> index in `model.textures`, so a picture shared by
     // several materials is decoded once.
     let mut pictures: HashMap<String, Option<usize>> = HashMap::new();
+    // Material files already read: naming one again adds nothing.
+    let mut material_files: HashSet<String> = HashSet::new();
 
     for (number, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or("");
@@ -93,6 +100,8 @@ pub fn load_str(text: &str, folder: Option<&Path>) -> Result<Model, String> {
             }
             "mtllib" => {
                 if let (Some(folder), Some(name)) = (folder, line.split_whitespace().nth(1))
+                    && material_files.len() < MAX_MATERIAL_FILES
+                    && material_files.insert(name.to_string())
                     && let Ok(mtl) = linked::read(folder, name)
                 {
                     let mtl = String::from_utf8_lossy(&mtl);
@@ -194,6 +203,8 @@ fn read_materials(
         let line = line.split('#').next().unwrap_or("");
         let mut words = line.split_whitespace();
         match (words.next(), current) {
+            // Material 0 is the default, so there is room for MAX_MATERIALS more.
+            (Some("newmtl"), _) if model.materials.len() > MAX_MATERIALS => current = None,
             (Some("newmtl"), _) => {
                 model.materials.push(Material::default());
                 current = Some(model.materials.len() - 1);
@@ -355,6 +366,29 @@ f 1/1/1 2/2/1 3/3/1 4/4/1
         let textures: Vec<Option<usize>> = model.materials[1..].iter().map(|m| m.texture).collect();
         assert_eq!(textures, [Some(0), None, Some(0), None]);
         assert_eq!(model.textures.len(), 1, "the shared picture is decoded once");
+    }
+
+    #[test]
+    fn a_material_file_named_many_times_is_read_once_and_materials_are_capped() {
+        let folder = std::env::temp_dir().join(format!("terminal-3d-viewer-obj-mtllib-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("two.mtl"), "newmtl a\nKd 1 0 0\nnewmtl b\nKd 0 0 1\n").unwrap();
+        let many: String = (0..=MAX_MATERIALS).map(|i| format!("newmtl m{i}\nKd 0 1 0\n")).collect();
+        std::fs::write(folder.join("many.mtl"), many).unwrap();
+        // Used to add two materials per line: 2,000 here.
+        let repeated = format!("{}{SQUARE}usemtl b\nf 1 2 3\n", "mtllib two.mtl\n".repeat(1000));
+        let last = MAX_MATERIALS;
+        let crowded = format!("mtllib many.mtl\n{SQUARE}usemtl m{last}\nf 1 2 3\n");
+        let repeated = load_str(&repeated, Some(&folder));
+        let crowded = load_str(&crowded, Some(&folder));
+        std::fs::remove_dir_all(&folder).unwrap();
+
+        let repeated = repeated.unwrap();
+        assert_eq!(repeated.materials.len(), 3, "the default grey, a and b");
+        assert_eq!(repeated.materials[repeated.meshes[1].material].base_color, [0.0, 0.0, 1.0, 1.0]);
+        let crowded = crowded.unwrap();
+        assert_eq!(crowded.materials.len(), 1 + MAX_MATERIALS);
+        assert!(crowded.meshes.iter().all(|m| m.material == 0), "the material past the limit falls back to grey");
     }
 
     #[test]
