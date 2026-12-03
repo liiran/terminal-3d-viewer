@@ -74,10 +74,7 @@ impl Model {
     /// `None` when the model has no vertices that a triangle uses.
     pub fn bounds(&self) -> Option<Bounds> {
         let used = || {
-            self.meshes
-                .iter()
-                .flat_map(|m| m.indices.iter().filter_map(|&i| m.vertices.get(i as usize)))
-                .map(|v| v.pos)
+            self.meshes.iter().flat_map(|m| m.indices.iter().filter_map(|&i| m.vertices.get(i as usize))).map(|v| v.pos)
         };
         let first = used().next()?;
         let (lo, hi) = used().fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p)));
@@ -128,8 +125,7 @@ mod tests {
     #[test]
     fn flat_shading_splits_a_shared_corner_so_each_face_keeps_its_own_normal() {
         // Two triangles folded along the Y axis share vertices 0 and 1.
-        let positions =
-            [vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(-1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)];
+        let positions = [vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(-1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)];
         let (vertices, indices) = flat_shaded(&positions, None, &[0, 1, 2, 0, 3, 1]);
         assert_eq!(vertices.len(), 6);
         assert_eq!(indices, [0, 1, 2, 3, 4, 5]);

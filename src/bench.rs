@@ -104,7 +104,11 @@ impl std::fmt::Display for Report {
         let (w, h) = (self.width, self.height);
         writeln!(f, "size:       {w}x{h} pixels = {w}x{} terminal cells", h.div_ceil(2))?;
         writeln!(f, "frames:     {} per pass, model turned {DEGREES_PER_FRAME} degrees per frame", self.frames)?;
-        writeln!(f, "triangles:  {} in the model, {:.0} drawn per frame on average", self.triangles, self.triangles_drawn)?;
+        writeln!(
+            f,
+            "triangles:  {} in the model, {:.0} drawn per frame on average",
+            self.triangles, self.triangles_drawn
+        )?;
         writeln!(f, "draw only:                        {:>9.1} frames/s", self.draw_fps)?;
         writeln!(
             f,

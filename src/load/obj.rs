@@ -47,7 +47,8 @@ pub fn load_str(text: &str, folder: Option<&Path>) -> Result<Model, String> {
     let mut positions: Vec<Vec3> = Vec::new();
     let mut uvs: Vec<Vec2> = Vec::new();
     let mut normals: Vec<Vec3> = Vec::new();
-    let mut model = Model { materials: vec![Material { base_color: DEFAULT_COLOR, ..Material::default() }], ..Model::default() };
+    let mut model =
+        Model { materials: vec![Material { base_color: DEFAULT_COLOR, ..Material::default() }], ..Model::default() };
     let mut material_names: HashMap<String, usize> = HashMap::new();
     // One group of faces per material, in order of first use.
     let mut groups: Vec<Group> = Vec::new();
@@ -236,7 +237,8 @@ fn read_materials(
                         None if pictures.by_name.len() >= MAX_PICTURES => None,
                         None => {
                             let texels_left = &mut pictures.texels_left;
-                            let texture = linked::read(folder, name).and_then(|bytes| Texture::decode(&bytes, texels_left));
+                            let texture =
+                                linked::read(folder, name).and_then(|bytes| Texture::decode(&bytes, texels_left));
                             let index = texture.ok().flatten().map(|t| {
                                 model.textures.push(t);
                                 model.textures.len() - 1
@@ -337,7 +339,9 @@ f 1/1/1 2/2/1 3/3/1 4/4/1
             "newmtl plain\nKd 0 1 0\nnewmtl painted\nKd 1 1 1\nmap_Kd paint.png\n",
         )
         .unwrap();
-        let obj = format!("mtllib shapes.mtl\n{SQUARE}usemtl plain\nf 1 2 3\nusemtl painted\nf 1/1 2/2 3/3\nusemtl unknown\nf 1 2 3\n");
+        let obj = format!(
+            "mtllib shapes.mtl\n{SQUARE}usemtl plain\nf 1 2 3\nusemtl painted\nf 1/1 2/2 3/3\nusemtl unknown\nf 1 2 3\n"
+        );
         std::fs::write(folder.join("shapes.obj"), obj).unwrap();
         let model = load_path(&folder.join("shapes.obj"));
         std::fs::remove_dir_all(&folder).unwrap();

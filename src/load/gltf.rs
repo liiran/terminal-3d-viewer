@@ -89,7 +89,9 @@ fn read_and_build(bytes: &[u8], folder: Option<&Path>) -> Result<Model, String> 
     for buffer in document.buffers() {
         let mut data = match buffer.source() {
             gltf::buffer::Source::Bin => blob.take().ok_or("the .glb file has no binary chunk")?,
-            gltf::buffer::Source::Uri(uri) => read_uri(uri, folder).map_err(|e| format!("buffer {}: {e}", buffer.index()))?,
+            gltf::buffer::Source::Uri(uri) => {
+                read_uri(uri, folder).map_err(|e| format!("buffer {}: {e}", buffer.index()))?
+            }
         };
         if data.len() < buffer.length() {
             return Err(format!("buffer {} is shorter than the file says", buffer.index()));
@@ -311,14 +313,15 @@ impl Builder<'_> {
                 Mode::TriangleStrip | Mode::TriangleFan => corners.saturating_sub(2),
                 _ => continue,
             };
-            self.vertices_left =
-                self.vertices_left.checked_sub(vertices).ok_or_else(|| format!("the model has more than {MAX_VERTICES} vertices"))?;
+            self.vertices_left = self
+                .vertices_left
+                .checked_sub(vertices)
+                .ok_or_else(|| format!("the model has more than {MAX_VERTICES} vertices"))?;
             self.triangles_left = self.triangles_left.checked_sub(triangles).ok_or_else(too_many_triangles)?;
 
             let reader = primitive.reader(|buffer| self.buffers.get(buffer.index()).map(|d| &d[..]));
             let Some(positions) = reader.read_positions() else { continue };
-            let positions: Vec<Vec3> =
-                positions.map(|p| world.transform_point(vec3(p[0], p[1], p[2]))).collect();
+            let positions: Vec<Vec3> = positions.map(|p| world.transform_point(vec3(p[0], p[1], p[2]))).collect();
 
             let listed: Vec<u32> = match reader.read_indices() {
                 Some(indices) => indices.into_u32().collect(),
@@ -598,7 +601,8 @@ mod tests {
     fn four_colour_png() -> Vec<u8> {
         let pixels = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
         let mut out = std::io::Cursor::new(Vec::new());
-        image::write_buffer_with_format(&mut out, &pixels, 2, 2, image::ColorType::Rgb8, image::ImageFormat::Png).unwrap();
+        image::write_buffer_with_format(&mut out, &pixels, 2, 2, image::ColorType::Rgb8, image::ImageFormat::Png)
+            .unwrap();
         out.into_inner()
     }
 
@@ -662,7 +666,11 @@ mod tests {
         // triangle is flipped back to anticlockwise.
         assert_eq!(triangle_list(Mode::TriangleStrip, &[0, 1, 3, 2]), Some(vec![0, 1, 3, 3, 1, 2]));
         assert_eq!(triangle_list(Mode::Lines, &[0, 1, 2, 3]), None);
-        assert_eq!(triangle_list(Mode::Triangles, &[0, 1, 2, 3]), Some(vec![0, 1, 2]), "a trailing partial triangle is dropped");
+        assert_eq!(
+            triangle_list(Mode::Triangles, &[0, 1, 2, 3]),
+            Some(vec![0, 1, 2]),
+            "a trailing partial triangle is dropped"
+        );
     }
 
     /// A .glb with one triangle whose primitive and accessors are given as
@@ -710,7 +718,8 @@ mod tests {
                 if kind == "SCALAR" { 5125 } else { 5126 }
             )
         };
-        let vertices = custom_glb(r#"{"mesh":0}"#, r#"{"attributes":{"POSITION":0}}"#, &huge(4_000_000_000, "VEC3"), "");
+        let vertices =
+            custom_glb(r#"{"mesh":0}"#, r#"{"attributes":{"POSITION":0}}"#, &huge(4_000_000_000, "VEC3"), "");
         let err = load_slice(&vertices).err().expect("refused");
         assert!(err.contains("vertices"), "{err}");
         // Three corners but 200 million triangles listed as a fan.

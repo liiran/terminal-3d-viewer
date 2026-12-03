@@ -126,7 +126,11 @@ mod tests {
                 indices.extend([a, b, c, a, c, d]);
             }
         }
-        Model { meshes: vec![Mesh { vertices, indices, material: 0 }], materials: vec![Material::default()], textures: vec![] }
+        Model {
+            meshes: vec![Mesh { vertices, indices, material: 0 }],
+            materials: vec![Material::default()],
+            textures: vec![],
+        }
     }
 
     #[test]

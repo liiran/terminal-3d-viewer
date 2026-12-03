@@ -191,15 +191,15 @@ mod tests {
         let fb = picture(2, 2, &[RED, RED, BLUE, GREEN]);
         let text = encode_to_string(&mut Encoder::new(), &fb);
         let expected = [
-            "\x1b[?2026h",          // hold the picture
-            "\x1b[1;1H",            // cursor to row 1, column 1
-            "\x1b[38;2;255;0;0m",   // text colour: the top pixel, red
-            "\x1b[48;2;0;0;255m",   // background: the bottom pixel, blue
+            "\x1b[?2026h",        // hold the picture
+            "\x1b[1;1H",          // cursor to row 1, column 1
+            "\x1b[38;2;255;0;0m", // text colour: the top pixel, red
+            "\x1b[48;2;0;0;255m", // background: the bottom pixel, blue
             "▀",
-            "\x1b[48;2;0;255;0m",   // next cell: same red on top, green below
+            "\x1b[48;2;0;255;0m", // next cell: same red on top, green below
             "▀",
-            "\x1b[0m",              // default colours again
-            "\x1b[?2026l",          // show it
+            "\x1b[0m",     // default colours again
+            "\x1b[?2026l", // show it
         ]
         .concat();
         assert_eq!(text, expected);

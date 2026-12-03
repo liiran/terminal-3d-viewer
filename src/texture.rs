@@ -341,8 +341,15 @@ mod tests {
     fn png(width: u32, height: u32) -> Vec<u8> {
         let pixels = vec![200u8; (width * height * 3) as usize];
         let mut out = std::io::Cursor::new(Vec::new());
-        image::write_buffer_with_format(&mut out, &pixels, width, height, image::ColorType::Rgb8, image::ImageFormat::Png)
-            .unwrap();
+        image::write_buffer_with_format(
+            &mut out,
+            &pixels,
+            width,
+            height,
+            image::ColorType::Rgb8,
+            image::ImageFormat::Png,
+        )
+        .unwrap();
         out.into_inner()
     }
 

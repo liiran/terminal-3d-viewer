@@ -94,7 +94,10 @@ fn is_plain_relative(name: &str) -> bool {
 fn is_device_name(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
     let numbered = matches!(stem.get(..3), Some("COM" | "LPT"))
-        && matches!(&stem[3..], "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "\u{b9}" | "\u{b2}" | "\u{b3}");
+        && matches!(
+            &stem[3..],
+            "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "\u{b9}" | "\u{b2}" | "\u{b3}"
+        );
     numbered || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$")
 }
 
@@ -104,7 +107,15 @@ mod tests {
 
     #[test]
     fn names_beside_below_and_above_the_model_are_accepted() {
-        for name in ["tri.bin", "textures/wood.png", r"textures\wood.png", "./a.bin", "../shared/a.png", "my file 2.jpg", "木.png"] {
+        for name in [
+            "tri.bin",
+            "textures/wood.png",
+            r"textures\wood.png",
+            "./a.bin",
+            "../shared/a.png",
+            "my file 2.jpg",
+            "木.png",
+        ] {
             assert!(is_plain_relative(name), "refused {name:?}");
         }
     }

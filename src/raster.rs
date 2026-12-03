@@ -90,7 +90,12 @@ impl Varying {
     fn lerp(a: &Varying, b: &Varying, t: f32) -> Varying {
         let mix = |x: f32, y: f32| x + (y - x) * t;
         Varying {
-            clip: vec4(mix(a.clip.x, b.clip.x), mix(a.clip.y, b.clip.y), mix(a.clip.z, b.clip.z), mix(a.clip.w, b.clip.w)),
+            clip: vec4(
+                mix(a.clip.x, b.clip.x),
+                mix(a.clip.y, b.clip.y),
+                mix(a.clip.z, b.clip.z),
+                mix(a.clip.w, b.clip.w),
+            ),
             uv: Vec2 { x: mix(a.uv.x, b.uv.x), y: mix(a.uv.y, b.uv.y) },
             n_dot_l: mix(a.n_dot_l, b.n_dot_l),
         }
@@ -148,11 +153,7 @@ fn clip_polygon(tri: [Varying; 3], planes: u8) -> ([Varying; MAX_CLIPPED], usize
                 // Always walk from the inside corner to the outside one, so
                 // two triangles sharing this edge compute the very same
                 // crossing point and leave no crack between them.
-                out[m] = if a_in {
-                    Varying::lerp(a, b, da / (da - db))
-                } else {
-                    Varying::lerp(b, a, db / (db - da))
-                };
+                out[m] = if a_in { Varying::lerp(a, b, da / (da - db)) } else { Varying::lerp(b, a, db / (db - da)) };
                 m += 1;
             }
         }
@@ -434,11 +435,8 @@ fn draw_triangle(
             return;
         }
         depth[i] = depth_here;
-        color[i] = [
-            linear_to_srgb(c[0] * brightness),
-            linear_to_srgb(c[1] * brightness),
-            linear_to_srgb(c[2] * brightness),
-        ];
+        color[i] =
+            [linear_to_srgb(c[0] * brightness), linear_to_srgb(c[1] * brightness), linear_to_srgb(c[2] * brightness)];
     });
     true
 }
@@ -483,6 +481,7 @@ mod tests {
         // on the spokes; none may be drawn twice or missed.
         let (w, h) = (24usize, 16usize);
         let centre = (11.5, 7.5);
+        #[rustfmt::skip]
         let rim = [
             (-8.0, -8.0), (5.5, -8.0), (11.5, -8.0), (31.5, -8.0), (40.0, 7.5),
             (40.0, 24.0), (23.5, 19.5), (11.5, 24.0), (-0.5, 19.5), (-8.0, 7.5),
@@ -553,7 +552,12 @@ mod tests {
     /// A square facing the camera that fills the whole picture at depth `z`.
     fn wall(z: f32) -> Vec<Vertex> {
         let d = -z;
-        vec![vertex(-d, -d, z, 0.0, 1.0), vertex(d, -d, z, 1.0, 1.0), vertex(d, d, z, 1.0, 0.0), vertex(-d, d, z, 0.0, 0.0)]
+        vec![
+            vertex(-d, -d, z, 0.0, 1.0),
+            vertex(d, -d, z, 1.0, 1.0),
+            vertex(d, d, z, 1.0, 0.0),
+            vertex(-d, d, z, 0.0, 0.0),
+        ]
     }
 
     const WALL_INDICES: [u32; 6] = [0, 1, 2, 0, 2, 3];
@@ -568,8 +572,10 @@ mod tests {
         );
         let (fb, stats) = draw(&model, 20);
         assert_eq!(stats, Stats { triangles: 1, drawn: 1 });
-        let red: Vec<(usize, usize)> =
-            (0..20).flat_map(|y| (0..20).map(move |x| (x, y))).filter(|&(x, y)| fb.pixel(x, y) == [255, 0, 0]).collect();
+        let red: Vec<(usize, usize)> = (0..20)
+            .flat_map(|y| (0..20).map(move |x| (x, y)))
+            .filter(|&(x, y)| fb.pixel(x, y) == [255, 0, 0])
+            .collect();
         assert!(!red.is_empty());
         assert!(red.iter().all(|&(x, y)| x >= 15 && y < 5), "red pixels at {red:?}");
     }
@@ -616,7 +622,8 @@ mod tests {
         for v in &mut vertices {
             v.normal = vec3(0.0, 0.0, -1.0);
         }
-        let model = one_material_model(vertices, vec![0, 2, 1, 0, 3, 2], Material { double_sided: true, ..coloured(RED) });
+        let model =
+            one_material_model(vertices, vec![0, 2, 1, 0, 3, 2], Material { double_sided: true, ..coloured(RED) });
         let light = Light { direction: vec3(0.0, 0.0, 1.0), ambient: 0.0, diffuse: 1.0 };
         let mut fb = Framebuffer::new(8, 8);
         Renderer::new().render(&mut fb, &model, &Mat4::IDENTITY, &camera(), &light);
@@ -705,7 +712,11 @@ mod tests {
     fn a_huge_triangle_around_the_view_fills_it_without_overflow() {
         let far = 1.0e6;
         let model = one_material_model(
-            vec![vertex(-far, -far, -1.0, 0.0, 0.0), vertex(far, -far, -1.0, 0.0, 0.0), vertex(0.0, far, -1.0, 0.0, 0.0)],
+            vec![
+                vertex(-far, -far, -1.0, 0.0, 0.0),
+                vertex(far, -far, -1.0, 0.0, 0.0),
+                vertex(0.0, far, -1.0, 0.0, 0.0),
+            ],
             vec![0, 1, 2],
             coloured(RED),
         );
@@ -716,7 +727,11 @@ mod tests {
     #[test]
     fn broken_input_is_skipped_without_panicking() {
         let model = one_material_model(
-            vec![vertex(f32::NAN, 0.0, -1.0, 0.0, 0.0), vertex(1.0, f32::INFINITY, -1.0, 0.0, 0.0), vertex(0.0, 1.0, -1.0, 0.0, 0.0)],
+            vec![
+                vertex(f32::NAN, 0.0, -1.0, 0.0, 0.0),
+                vertex(1.0, f32::INFINITY, -1.0, 0.0, 0.0),
+                vertex(0.0, 1.0, -1.0, 0.0, 0.0),
+            ],
             vec![0, 1, 2, 0, 1, 77],
             coloured(RED),
         );
@@ -739,7 +754,8 @@ mod tests {
         // 2x2 picture: red top-left, green top-right, blue bottom-left,
         // white bottom-right, on a wall facing the camera.
         let texels = vec![[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]];
-        let mut model = one_material_model(wall(-3.0), WALL_INDICES.to_vec(), Material { texture: Some(0), ..Material::default() });
+        let mut model =
+            one_material_model(wall(-3.0), WALL_INDICES.to_vec(), Material { texture: Some(0), ..Material::default() });
         let mut texture = Texture::from_rgba8(2, 2, texels);
         texture.wrap_u = crate::texture::Wrap::Clamp;
         texture.wrap_v = crate::texture::Wrap::Clamp;
@@ -765,7 +781,8 @@ mod tests {
             vertex(9.0, -1.0, -6.0, 1.0, 0.5),
             vertex(-9.0, -1.0, -6.0, 1.0, 0.5),
         ];
-        let mut model = one_material_model(floor, WALL_INDICES.to_vec(), Material { texture: Some(0), ..Material::default() });
+        let mut model =
+            one_material_model(floor, WALL_INDICES.to_vec(), Material { texture: Some(0), ..Material::default() });
         let mut texture = black_white();
         texture.wrap_u = crate::texture::Wrap::Clamp;
         model.textures.push(texture);
@@ -795,7 +812,8 @@ mod tests {
                 texels.push(if (x + y) % 2 == 0 { [0, 0, 0, 255] } else { [255, 255, 255, 255] });
             }
         }
-        let mut model = one_material_model(wall(-3.0), WALL_INDICES.to_vec(), Material { texture: Some(0), ..Material::default() });
+        let mut model =
+            one_material_model(wall(-3.0), WALL_INDICES.to_vec(), Material { texture: Some(0), ..Material::default() });
         model.textures.push(Texture::from_rgba8(64, 64, texels));
         let (fb, _) = draw(&model, 7);
         let grey = linear_to_srgb(0.5) as i32;
@@ -820,7 +838,10 @@ mod tests {
             // The cut-out wall is drawn first, so a hole that wrongly wrote
             // depth would hide the red wall behind it.
             meshes: vec![front, behind],
-            materials: vec![Material { texture: Some(0), alpha_cutoff: Some(0.5), ..Material::default() }, coloured(RED)],
+            materials: vec![
+                Material { texture: Some(0), alpha_cutoff: Some(0.5), ..Material::default() },
+                coloured(RED),
+            ],
             textures: vec![texture],
         };
         let (fb, _) = draw(&model, 16);

@@ -48,11 +48,7 @@ impl Vec3 {
     }
 
     pub fn cross(self, o: Vec3) -> Vec3 {
-        vec3(
-            self.y * o.z - self.z * o.y,
-            self.z * o.x - self.x * o.z,
-            self.x * o.y - self.y * o.x,
-        )
+        vec3(self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x)
     }
 
     pub fn length(self) -> f32 {
@@ -109,6 +105,7 @@ pub struct Mat4 {
 }
 
 impl Mat4 {
+    #[rustfmt::skip]
     pub const IDENTITY: Mat4 = Mat4 {
         cols: [
             [1.0, 0.0, 0.0, 0.0],
@@ -154,24 +151,9 @@ impl Mat4 {
     pub fn from_quaternion(q: [f32; 4]) -> Mat4 {
         let [x, y, z, w] = q;
         let mut m = Mat4::IDENTITY;
-        m.cols[0] = [
-            1.0 - 2.0 * (y * y + z * z),
-            2.0 * (x * y + z * w),
-            2.0 * (x * z - y * w),
-            0.0,
-        ];
-        m.cols[1] = [
-            2.0 * (x * y - z * w),
-            1.0 - 2.0 * (x * x + z * z),
-            2.0 * (y * z + x * w),
-            0.0,
-        ];
-        m.cols[2] = [
-            2.0 * (x * z + y * w),
-            2.0 * (y * z - x * w),
-            1.0 - 2.0 * (x * x + y * y),
-            0.0,
-        ];
+        m.cols[0] = [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w), 0.0];
+        m.cols[1] = [2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w), 0.0];
+        m.cols[2] = [2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y), 0.0];
         m
     }
 

@@ -83,7 +83,8 @@ pub fn frame(bounds: Bounds, view: View, width: usize, height: usize, pixel_aspe
     let object_to_world = Mat4::rotation_x(view.pitch)
         * Mat4::rotation_y(view.yaw)
         * Mat4::translation(vec3(-bounds.center.x, -bounds.center.y, -bounds.center.z));
-    let world_to_clip = Mat4::perspective(half_y * 2.0, aspect, near, far) * Mat4::translation(vec3(0.0, 0.0, -distance));
+    let world_to_clip =
+        Mat4::perspective(half_y * 2.0, aspect, near, far) * Mat4::translation(vec3(0.0, 0.0, -distance));
     Camera { object_to_world, world_to_clip }
 }
 
@@ -131,7 +132,10 @@ mod tests {
     fn model_fills_most_of_the_shorter_side_of_the_picture() {
         for (w, h) in [(200, 120), (120, 200)] {
             let camera = frame(BOUNDS, View { yaw: 0.0, pitch: 0.0, zoom: 1.0 }, w, h, 1.0);
-            let reach = ball_surface().iter().map(|&p| project(&camera, p)).fold((0f32, 0f32), |m, s| (m.0.max(s.x.abs()), m.1.max(s.y.abs())));
+            let reach = ball_surface()
+                .iter()
+                .map(|&p| project(&camera, p))
+                .fold((0f32, 0f32), |m, s| (m.0.max(s.x.abs()), m.1.max(s.y.abs())));
             let shorter = if w < h { reach.0 } else { reach.1 };
             assert!(shorter > 0.9, "{w}x{h}: reaches only {shorter} of the way to the edge");
         }
