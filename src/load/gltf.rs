@@ -29,7 +29,7 @@ use gltf::texture::WrappingMode;
 use super::{MAX_TRIANGLES, MAX_VERTICES, linked, too_many_triangles};
 use crate::math::{Mat4, Vec2, Vec3, vec2, vec3};
 use crate::model::{Material, Mesh, Model, Vertex, flat_shaded};
-use crate::texture::{MAX_TOTAL_TEXELS, Texture, Wrap};
+use crate::texture::{MAX_PICTURES, MAX_TOTAL_TEXELS, Texture, Wrap};
 
 /// Deeper node trees than this are treated as broken.
 const MAX_DEPTH: usize = 128;
@@ -241,10 +241,14 @@ impl Builder<'_> {
     }
 
     /// Decode a picture into a texture the first time it is needed. `None`
-    /// when the model's pictures together are too large to take this one too.
+    /// when the model's pictures together are too large to take this one too,
+    /// or when [`MAX_PICTURES`] others came first.
     fn texture(&mut self, image: usize, wrap_u: Wrap, wrap_v: Wrap) -> Result<Option<usize>, String> {
         if let Some(&known) = self.textures.get(&(image, wrap_u, wrap_v)) {
             return Ok(known);
+        }
+        if self.textures.len() >= MAX_PICTURES {
+            return Ok(None);
         }
         let bad = |e: String| format!("image {image}: {e}");
         let source = self.document.images().nth(image).ok_or_else(|| bad("missing".into()))?.source();
@@ -619,6 +623,35 @@ mod tests {
         // the picture.
         assert_eq!(mesh.vertices[3].uv, vec2(0.0, 0.0));
         assert_eq!(mesh.vertices[1].uv, vec2(1.0, 1.0));
+    }
+
+    #[test]
+    fn pictures_past_the_limit_are_left_out() {
+        let png = four_colour_png();
+        let mut bin = floats(&TRIANGLE);
+        bin.extend(&png);
+        let count = MAX_PICTURES + 2;
+        let list = |item: &dyn Fn(usize) -> String| (0..count).map(item).collect::<Vec<_>>().join(",");
+        let json = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"material":{}}}]}}],
+            "materials":[{}],"textures":[{}],"images":[{}],
+            "accessors":[{POSITIONS}],
+            "bufferViews":[{{"buffer":0,"byteLength":36}},{{"buffer":0,"byteOffset":36,"byteLength":{}}}],
+            "buffers":[{{"byteLength":{}}}]}}"#,
+            count - 1,
+            list(&|i| format!(r#"{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":{i}}}}}}}"#)),
+            list(&|i| format!(r#"{{"source":{i}}}"#)),
+            list(&|_| r#"{"bufferView":1,"mimeType":"image/png"}"#.to_string()),
+            png.len(),
+            bin.len()
+        );
+        let model = load_slice(&glb(&json, &bin)).unwrap();
+        assert_eq!(model.textures.len(), MAX_PICTURES);
+        assert_eq!(model.materials[MAX_PICTURES - 1].texture, Some(MAX_PICTURES - 1));
+        assert_eq!(model.materials[MAX_PICTURES].texture, None);
+        // The model still loads and is drawn, in plain colour where needed.
+        assert_eq!(model.triangle_count(), 1);
     }
 
     #[test]

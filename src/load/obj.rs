@@ -26,7 +26,7 @@ use std::path::Path;
 use super::{MAX_TRIANGLES, linked, too_many_triangles};
 use crate::math::{Vec2, Vec3, vec2, vec3};
 use crate::model::{Material, Mesh, Model, Vertex, flat_shaded};
-use crate::texture::{MAX_TOTAL_TEXELS, Texture, srgb_to_linear};
+use crate::texture::{MAX_PICTURES, MAX_TOTAL_TEXELS, Texture, srgb_to_linear};
 
 /// The colour of faces that name no material.
 const DEFAULT_COLOR: [f32; 4] = [0.6, 0.6, 0.62, 1.0];
@@ -53,9 +53,7 @@ pub fn load_str(text: &str, folder: Option<&Path>) -> Result<Model, String> {
     let mut groups: Vec<Group> = Vec::new();
     let mut current = 0usize;
     let mut triangles = 0usize;
-    // Texture file name -> index in `model.textures`, so a picture shared by
-    // several materials is decoded once.
-    let mut pictures: HashMap<String, Option<usize>> = HashMap::new();
+    let mut pictures = Pictures { by_name: HashMap::new(), texels_left: MAX_TOTAL_TEXELS };
     // Material files already read: naming one again adds nothing.
     let mut material_files: HashSet<String> = HashSet::new();
 
@@ -155,6 +153,16 @@ struct Group {
     corners: Vec<Corner>,
 }
 
+/// The texture files read so far.
+struct Pictures {
+    /// File name -> index in `model.textures`, so a picture shared by
+    /// several materials is decoded once. `None` for one that could not be
+    /// used.
+    by_name: HashMap<String, Option<usize>>,
+    /// What is left of [`MAX_TOTAL_TEXELS`].
+    texels_left: usize,
+}
+
 /// One corner of a face, as positions in the three lists (counted from 0).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Corner {
@@ -189,14 +197,15 @@ fn three<'a>(words: &mut impl Iterator<Item = &'a str>) -> Option<Vec3> {
 }
 
 /// Read a `.mtl` file: `newmtl name` starts a material, `Kd r g b` is its
-/// colour, `map_Kd file` its texture. A texture that cannot be read, or is
-/// refused (see [`linked`]), leaves the plain colour.
+/// colour, `map_Kd file` its texture. A texture that cannot be read, is
+/// refused (see [`linked`]), or comes after [`MAX_PICTURES`] other picture
+/// names, leaves the plain colour.
 fn read_materials(
     text: &str,
     folder: &Path,
     model: &mut Model,
     names: &mut HashMap<String, usize>,
-    pictures: &mut HashMap<String, Option<usize>>,
+    pictures: &mut Pictures,
 ) {
     let mut current: Option<usize> = None;
     for line in text.lines() {
@@ -221,16 +230,22 @@ fn read_materials(
             (Some("map_Kd"), Some(i)) => {
                 // The file name is the last word; options may come before it.
                 if let Some(name) = words.last() {
-                    let texture = *pictures.entry(name.to_string()).or_insert_with(|| {
-                        let used: usize = model.textures.iter().map(|t| t.width() * t.height()).sum();
-                        let mut texels_left = MAX_TOTAL_TEXELS.saturating_sub(used);
-                        let texture = linked::read(folder, name).and_then(|bytes| Texture::decode(&bytes, &mut texels_left));
-                        texture.ok().flatten().map(|t| {
-                            model.textures.push(t);
-                            model.textures.len() - 1
-                        })
-                    });
-                    model.materials[i].texture = texture;
+                    model.materials[i].texture = match pictures.by_name.get(name) {
+                        Some(&known) => known,
+                        // `a.png`, `./a.png`, `x/../a.png`... can all name one
+                        // file, so the names are counted, not the files.
+                        None if pictures.by_name.len() >= MAX_PICTURES => None,
+                        None => {
+                            let texels_left = &mut pictures.texels_left;
+                            let texture = linked::read(folder, name).and_then(|bytes| Texture::decode(&bytes, texels_left));
+                            let index = texture.ok().flatten().map(|t| {
+                                model.textures.push(t);
+                                model.textures.len() - 1
+                            });
+                            pictures.by_name.insert(name.to_string(), index);
+                            index
+                        }
+                    };
                 }
             }
             _ => {}
@@ -389,6 +404,29 @@ f 1/1/1 2/2/1 3/3/1 4/4/1
         let crowded = crowded.unwrap();
         assert_eq!(crowded.materials.len(), 1 + MAX_MATERIALS);
         assert!(crowded.meshes.iter().all(|m| m.material == 0), "the material past the limit falls back to grey");
+    }
+
+    #[test]
+    fn pictures_past_the_limit_are_left_out() {
+        let folder = std::env::temp_dir().join(format!("terminal-3d-viewer-obj-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let count = MAX_PICTURES + 3;
+        let mut mtl = String::new();
+        for i in 0..count {
+            image::save_buffer(folder.join(format!("p{i}.png")), &[255, 0, 0], 1, 1, image::ColorType::Rgb8).unwrap();
+            mtl += &format!("newmtl m{i}\nmap_Kd p{i}.png\n");
+        }
+        // The first picture named again: already read, so still shown.
+        mtl += "newmtl again\nmap_Kd p0.png\n";
+        std::fs::write(folder.join("m.mtl"), mtl).unwrap();
+        let model = load_str(&format!("mtllib m.mtl\n{SQUARE}"), Some(&folder));
+        std::fs::remove_dir_all(&folder).unwrap();
+        let model = model.unwrap();
+
+        assert_eq!(model.textures.len(), MAX_PICTURES);
+        let textured: Vec<bool> = model.materials[1..].iter().map(|m| m.texture.is_some()).collect();
+        assert!(textured[..MAX_PICTURES].iter().all(|&t| t));
+        assert_eq!(textured[MAX_PICTURES..], [false, false, false, true]);
     }
 
     #[test]

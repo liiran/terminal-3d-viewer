@@ -19,6 +19,10 @@ pub const MAX_SIDE: u32 = 8192;
 /// `MAX_SIDE`, or sixteen 2048 x 2048 ones like DamagedHelmet's. Stored at
 /// 4 bytes per pixel plus a third for the smaller copies, that is 360 MB.
 pub const MAX_TOTAL_TEXELS: usize = (MAX_SIDE * MAX_SIDE) as usize;
+/// Different pictures one model may use; parts that name more are drawn in
+/// their plain colour. Each one is a file to read and decode, and real
+/// models use a handful.
+pub const MAX_PICTURES: usize = 1024;
 
 /// What to do with texture coordinates outside 0..1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
