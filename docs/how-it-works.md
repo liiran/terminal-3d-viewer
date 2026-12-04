@@ -108,11 +108,11 @@ character cell shows two pixels, so `--cells 200x60` is `--size 200x120`.
 
 | Model | Triangles | Drawn per frame | Draw only | Draw + encode changed cells | Draw + encode every cell |
 |---|---:|---:|---:|---:|---:|
-| BoxTextured | 12 | 6 | 5122 fps | 4145 fps | 3943 fps |
-| Avocado | 682 | 288 | 4266 fps | 3442 fps | 3252 fps |
-| Duck | 4,212 | 1,889 | 1504 fps | 1366 fps | 1335 fps |
-| DamagedHelmet | 15,452 | 7,280 | 484 fps | 466 fps | 462 fps |
-| DragonAttenuation | 134,995 | 80,593 | 60 fps | 59 fps | 58 fps |
+| BoxTextured | 12 | 6 | 4528 fps | 3484 fps | 3350 fps |
+| Avocado | 682 | 288 | 4866 fps | 3497 fps | 3379 fps |
+| Duck | 4,212 | 1,889 | 2429 fps | 2043 fps | 1975 fps |
+| DamagedHelmet | 15,452 | 7,280 | 900 fps | 843 fps | 833 fps |
+| DragonAttenuation | 134,995 | 80,593 | 148 fps | 146 fps | 146 fps |
 
 - **Size:** 200 x 60 terminal cells = 200 x 120 pixels.
 - **Machine:** AMD Ryzen 5 9600X, Windows 11, one thread.

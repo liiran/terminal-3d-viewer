@@ -88,10 +88,10 @@ more.
 
 | Terminal size (cells) | Picture (pixels) | Duck, 4,212 triangles | DamagedHelmet, 15,452 triangles |
 |---|---|---|---|
-| 80x24 | 80x48 | 1,862 fps | 559 fps |
-| 120x40 | 120x80 | 1,587 fps | 506 fps |
-| 200x60 | 200x120 | 1,392 fps | 457 fps |
-| 300x90 | 300x180 | 959 fps | 378 fps |
+| 80x24 | 80x48 | 4,198 fps | 1,133 fps |
+| 120x40 | 120x80 | 3,238 fps | 1,058 fps |
+| 200x60 | 200x120 | 2,161 fps | 815 fps |
+| 300x90 | 300x180 | 1,302 fps | 648 fps |
 
 - **Measured:** drawing the frame plus building the text for the cells
   that changed. `--bench --frames 150 --cells WxH`, release build, one
