@@ -173,7 +173,23 @@ pub const SUBPIXEL: i64 = 256;
 
 /// Snap a pixel coordinate to the sub-pixel grid.
 pub fn snap(v: f32) -> i64 {
-    (v * SUBPIXEL as f32).round() as i64
+    round_half_away(v * SUBPIXEL as f32)
+}
+
+/// `x` to the nearest whole number, halves away from zero: what
+/// `x.round() as i64` means. Written out because on plain x86-64 `round` is a
+/// call into the C library, and on Windows that call was three quarters of
+/// the time spent drawing a large model.
+#[inline(always)]
+fn round_half_away(x: f32) -> i64 {
+    // From 2^23 up every f32 is already whole; NaN and infinities land here
+    // too, and `as` turns them into 0 and the largest or smallest i64.
+    if x.is_nan() || x.abs() >= 8_388_608.0 {
+        return x as i64;
+    }
+    let whole = x as i64; // rounds towards zero; exact in this range
+    let frac = x - whole as f32; // exact in this range
+    whole + (frac >= 0.5) as i64 - (frac <= -0.5) as i64
 }
 
 /// Twice the signed area of triangle `a`, `b`, `p`. Positive when `p` is on
@@ -455,6 +471,64 @@ mod tests {
         fill_triangle(xs, ys, width, height, |x, y, _| out.push((x, y)));
         out.sort();
         out
+    }
+
+    /// The right answer, worked out in double precision without any library
+    /// `round`: an optimised build turns `(x as f64).round()` back into the
+    /// f32 `round` call, and MinGW's version of that rounds 0.49999997 up to 1.
+    fn exact_round(x: f32) -> i64 {
+        let d = x as f64;
+        if !d.is_finite() || d.abs() >= 8_388_608.0 {
+            return d as i64; // already whole, or saturates like `x.round() as i64`
+        }
+        ((d.abs() + 0.5).floor() * d.signum()) as i64 // `+ 0.5` is exact here
+    }
+
+    /// Check snapping's rounding against `exact_round` for every `step`-th f32.
+    fn check_rounding(step: usize) {
+        for bits in (0..=u32::MAX).step_by(step) {
+            let x = f32::from_bits(bits);
+            assert_eq!(round_half_away(x), exact_round(x), "{x:e}");
+        }
+    }
+
+    #[test]
+    fn snapping_rounds_to_the_nearest_step_and_halves_away_from_zero() {
+        let below_half = 0.5f32.next_down();
+        for (x, want) in [
+            (0.0, 0),
+            (-0.0, 0),
+            (0.5, 1),
+            (-0.5, -1),
+            (1.5, 2),
+            (2.5, 3),
+            (-2.5, -3),
+            (below_half, 0),
+            (-below_half, 0),
+            (8_388_607.5, 8_388_608),
+            (-8_388_607.5, -8_388_608),
+            (1e10, 10_000_000_000),
+        ] {
+            assert_eq!(round_half_away(x), want, "{x:e}");
+        }
+        // Just either side of every half and whole number a snapped pixel
+        // coordinate can reach on a large screen.
+        for k in -1_000_000..=1_000_000 {
+            for x in [k as f32, k as f32 + 0.5] {
+                for y in [x.next_down(), x, x.next_up()] {
+                    assert_eq!(round_half_away(y), exact_round(y), "{y:e}");
+                }
+            }
+        }
+        check_rounding(1009);
+    }
+
+    /// All 4,294,967,296 f32 values; takes a while.
+    /// Run with `cargo test --release -- --ignored`.
+    #[test]
+    #[ignore]
+    fn snapping_rounds_every_f32_exactly() {
+        check_rounding(1);
     }
 
     #[test]

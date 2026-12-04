@@ -159,7 +159,7 @@ impl Texture {
         // Texel centres sit at half-integers: texel 0 covers 0..1.
         let x = u * l.width as f32 - 0.5;
         let y = v * l.height as f32 - 0.5;
-        let (x0, y0) = (x.floor(), y.floor());
+        let (x0, y0) = (floor(x), floor(y));
         let (fx, fy) = (x - x0, y - y0);
         // Non-finite coordinates saturate to a huge index and then wrap or
         // clamp like any other out-of-range value.
@@ -180,6 +180,20 @@ impl Texture {
         }
         out
     }
+}
+
+/// The same as `x.floor()`, written out because on plain x86-64 that is a
+/// call into the C library, made twice for every textured pixel.
+#[inline(always)]
+fn floor(x: f32) -> f32 {
+    // From 2^23 up every f32 is already whole; NaN and infinities land here too.
+    if x.is_nan() || x.abs() >= 8_388_608.0 {
+        return x.floor();
+    }
+    let towards_zero = (x as i32) as f32; // exact in this range
+    let down = towards_zero - (x < towards_zero) as i32 as f32;
+    // Keep the sign of zero as `floor` does: floor(-0.0) is -0.0.
+    if down == 0.0 { 0.0f32.copysign(x) } else { down }
 }
 
 fn to_linear(t: [u8; 4]) -> [f32; 4] {
@@ -245,6 +259,43 @@ mod tests {
 
     fn rgb8(c: [f32; 4]) -> [u8; 3] {
         [linear_to_srgb(c[0]), linear_to_srgb(c[1]), linear_to_srgb(c[2])]
+    }
+
+    /// Check `floor` against exact double-precision floor for every
+    /// `step`-th f32, sign of zero included.
+    fn check_floor(step: usize) {
+        for bits in (0..=u32::MAX).step_by(step) {
+            let x = f32::from_bits(bits);
+            let (got, want) = (floor(x), (x as f64).floor() as f32);
+            assert!(got.to_bits() == want.to_bits() || (got.is_nan() && want.is_nan()), "{x:e}: {got:e} vs {want:e}");
+        }
+    }
+
+    #[test]
+    fn floor_matches_exact_arithmetic() {
+        for (x, want) in [(0.3f32, 0.0f32), (-0.3, -1.0), (2.0, 2.0), (-2.0, -2.0), (-2.5, -3.0), (1e10, 1e10)] {
+            assert_eq!(floor(x), want, "{x:e}");
+        }
+        assert!(floor(-0.0).is_sign_negative() && floor(0.0).is_sign_positive());
+        assert!(floor(f32::NAN).is_nan());
+        assert_eq!(floor(f32::NEG_INFINITY), f32::NEG_INFINITY);
+        // Just either side of every whole number a texture coordinate can
+        // reach in a large picture.
+        for k in -1_000_000..=1_000_000 {
+            let x = k as f32;
+            for y in [x.next_down(), x, x.next_up()] {
+                assert_eq!(floor(y).to_bits(), ((y as f64).floor() as f32).to_bits(), "{y:e}");
+            }
+        }
+        check_floor(1009);
+    }
+
+    /// All 4,294,967,296 f32 values; takes a while.
+    /// Run with `cargo test --release -- --ignored`.
+    #[test]
+    #[ignore]
+    fn floor_matches_exact_arithmetic_for_every_f32() {
+        check_floor(1);
     }
 
     #[test]
