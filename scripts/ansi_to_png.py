@@ -1,8 +1,4 @@
-"""Turn a file written by `--ansi` back into a PNG, or compare it with one.
-
-This is a check that the terminal output really describes the same picture
-as `--snapshot`: it plays the escape codes onto a pretend screen and reads
-the two colours of every cell back as two pixels.
+"""Replay an `--ansi` file onto a pretend screen to get a PNG, or compare it with a `--snapshot`.
 
 Usage:
     python scripts/ansi_to_png.py frame.txt out.png

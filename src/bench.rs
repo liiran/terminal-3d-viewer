@@ -1,16 +1,5 @@
-//! Measuring speed without a terminal.
-//!
-//! Three passes over the same frames, each timed on its own:
-//! 1. drawing only (the rasterizer);
-//! 2. drawing, then building the terminal output for the cells that changed;
-//! 3. drawing, then building the terminal output for every cell.
-//!
-//! The model turns a little every frame, as it does on screen. That matters
-//! for pass 2: with a still model nothing changes between frames, the
-//! encoder has nothing to do, and the number would flatter the program.
-//!
-//! Nothing is written to a terminal, so the time the terminal itself takes
-//! to draw is NOT included. Real on-screen speed can only be lower.
+//! Measures speed without a terminal: draw only, draw + encode changed cells, draw +
+//! encode all. The model turns each frame; the terminal's own drawing time is not included.
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -29,10 +18,8 @@ pub struct Report {
     pub frames: usize,
     pub width: usize,
     pub height: usize,
-    /// Triangles in the model.
     pub triangles: usize,
-    /// Average number of triangles left to fill per frame after removing
-    /// those facing away or outside the view.
+    /// Average triangles filled per frame, after dropping back-facing and off-view ones.
     pub triangles_drawn: f64,
     pub draw_fps: f64,
     pub draw_and_encode_changes_fps: f64,
@@ -131,9 +118,8 @@ mod tests {
 
     #[test]
     fn every_benchmark_frame_differs_from_the_one_before() {
-        // If the model stood still, "encode changed cells" would measure
-        // nothing. Every frame after the first must change some cells, and
-        // sending only changes must come to fewer bytes than sending all.
+        // A still model would leave nothing to encode: every later frame must
+        // change cells, and sending only changes must cost fewer bytes.
         let mut scene = Scene::new(demo::cube()).unwrap();
         let report = run(&mut scene, View::default(), 80, 48, 25);
         assert_eq!((report.frames, report.triangles), (25, 12));

@@ -6,10 +6,8 @@ use crate::texture::Texture;
 /// One corner of a triangle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vertex {
-    /// Where the corner is in space.
     pub pos: Vec3,
-    /// Which way the surface faces at this corner (unit length). Used for
-    /// lighting.
+    /// Unit vector the surface faces at this corner, for lighting.
     pub normal: Vec3,
     /// Which point of the texture this corner shows.
     pub uv: Vec2,
@@ -18,15 +16,13 @@ pub struct Vertex {
 /// How a surface is coloured.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Material {
-    /// Linear red, green, blue and alpha. Multiplies the texture colour, or
-    /// is the whole colour when there is no texture.
+    /// Linear RGBA. Multiplies the texture colour, or is the whole colour without one.
     pub base_color: [f32; 4],
     /// Index into [`Model::textures`].
     pub texture: Option<usize>,
     /// Draw both sides of each triangle instead of only the front.
     pub double_sided: bool,
-    /// If set, pixels whose alpha is below this are not drawn at all
-    /// (glTF's "MASK" mode, used for leaves, fences and the like).
+    /// Pixels with alpha below this are not drawn (glTF "MASK", e.g. leaves, fences).
     pub alpha_cutoff: Option<f32>,
 }
 
@@ -36,10 +32,8 @@ impl Default for Material {
     }
 }
 
-/// A list of triangles that share one material.
-///
-/// `indices` holds three entries per triangle, each pointing into
-/// `vertices`. Corners are listed anticlockwise when seen from the front.
+/// Triangles sharing one material: three `indices` per triangle into `vertices`,
+/// listed anticlockwise when seen from the front.
 #[derive(Clone, Debug, Default)]
 pub struct Mesh {
     pub vertices: Vec<Vertex>,
@@ -57,9 +51,8 @@ pub struct Model {
     pub textures: Vec<Texture>,
 }
 
-/// The smallest ball around the middle of a model's bounding box that holds
-/// every vertex. A ball stays the same when the model spins about its
-/// centre, so a camera fitted to it never cuts the model off.
+/// A ball around the bounding box's middle holding every vertex. It looks the same
+/// as the model spins, so a camera fitted to it never cuts the model off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bounds {
     pub center: Vec3,
@@ -84,9 +77,8 @@ impl Model {
     }
 }
 
-/// Give every triangle its own three vertices with a normal that points
-/// straight out of the triangle ("flat shading"). Used when a file has no
-/// normals of its own.
+/// Give every triangle its own vertices with a normal straight out of it (flat
+/// shading), for files without normals.
 pub fn flat_shaded(positions: &[Vec3], uvs: Option<&[Vec2]>, indices: &[u32]) -> (Vec<Vertex>, Vec<u32>) {
     let mut vertices = Vec::with_capacity(indices.len());
     let mut out_indices = Vec::with_capacity(indices.len());

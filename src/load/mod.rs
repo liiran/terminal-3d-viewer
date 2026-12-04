@@ -9,11 +9,8 @@ mod linked;
 pub mod obj;
 pub mod stl;
 
-/// Limits that stop a small hostile file from using up all memory or time,
-/// for example a glTF node that lists itself as its own child, or a mesh
-/// copied a million times. The largest test model (DragonAttenuation) has
-/// 135 000 triangles; these leave room for models about 30 times larger.
-/// Every copy of a mesh counts.
+/// Stops a small hostile file (e.g. a mesh copied a million times) using all memory.
+/// Every copy counts; room for 30x the largest test model (135 000 triangles).
 pub const MAX_TRIANGLES: usize = 4_000_000;
 /// Unindexed meshes have three vertices per triangle.
 pub const MAX_VERTICES: usize = 3 * MAX_TRIANGLES;

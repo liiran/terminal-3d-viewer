@@ -1,35 +1,13 @@
-//! Reading the files a model names: a glTF file's `.bin` buffers and
-//! pictures, an OBJ file's `.mtl` material file and its textures.
-//!
-//! Those names come from inside the model, so whoever made the file chose
-//! them. On Windows, merely opening a name like `\\server\share\x.png` (or
-//! `//server/share/x.png`) makes the computer connect to that server and
-//! send it a fingerprint of the user's password (an NTLM hash), which can be
-//! cracked or relayed. Even asking whether such a file exists does that.
-//!
-//! So a name is checked as plain text before anything touches the disk.
-//! Accepted: relative names such as `tex.png`, `textures/tex.png` or
-//! `../textures/tex.png`, which can only reach files on the same drive (or
-//! the same network share, if the model itself was opened from one).
-//! Refused, for example:
-//!
-//! ```text
-//! \\server\share\x.png   //server/share/x.png   a network share
-//! C:\Windows\x.png  C:x.png  /x.png  \x.png     absolute or drive paths
-//! \\.\CONIN$  \\?\C:\x                          device and raw paths
-//! x.bin:hidden                                  a hidden part of a file
-//! CON  nul.png  COM1                            names Windows treats as devices
-//! file:///x  http://x                           anything with a scheme
-//! ```
+//! Reads files a model names (`.bin`, `.mtl`, pictures). Names are checked as text first:
+//! on Windows even looking up `\\server\share\x` contacts that computer and leaks a password hash.
 
 use std::io::Read;
 use std::path::Path;
 
-/// The largest file a model may name. DamagedHelmet, with all its pictures,
-/// is under 4 MB.
+/// Largest file a model may name (DamagedHelmet with all its pictures is under 4 MB).
 const MAX_FILE_BYTES: u64 = 1 << 30;
 
-/// Read the file `name` from `folder`, the model's own folder.
+/// Read `name` relative to `folder`, the model's own folder.
 pub fn read(folder: &Path, name: &str) -> Result<Vec<u8>, String> {
     if !is_plain_relative(name) {
         return Err(format!(
@@ -40,12 +18,8 @@ pub fn read(folder: &Path, name: &str) -> Result<Vec<u8>, String> {
     read_file(&folder.join(name), MAX_FILE_BYTES).map_err(|e| format!("cannot read {name:?}: {e}"))
 }
 
-/// Read an ordinary file of at most `limit` bytes.
-///
-/// A relative name can still climb to things that are not files: on Linux,
-/// `../../dev/zero` never ends, and `../../dev/tty` or a named pipe waits for
-/// input forever. So the name is looked up first (which does not wait), and
-/// only an ordinary file is opened.
+/// Read an ordinary file of at most `limit` bytes. Devices such as `../../dev/zero`
+/// (endless) or a pipe (waits forever) are refused before opening.
 fn read_file(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     let not_a_file = || "it is not an ordinary file".to_string();
     if !std::fs::metadata(path).map_err(|e| e.to_string())?.is_file() {
@@ -70,18 +44,16 @@ fn read_file(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// True for names made only of ordinary folder and file names, joined by
-/// `/` or `\`, with `.` and `..` allowed.
+/// True for a relative path such as `../textures/a.png`: plain names joined by
+/// `/` or `\`. Refuses shares, drives, devices, streams and URLs.
 fn is_plain_relative(name: &str) -> bool {
-    // A name starting with a separator gives an empty first part, so this
-    // also refuses `\\server`, `/x` and `\\?\`.
+    // A leading separator gives an empty first part, refusing `\\server`, `/x`, `\\?\`.
     !name.is_empty()
         && name.split(['/', '\\']).all(|part| {
             part == "."
                 || part == ".."
                 || (!part.is_empty()
-                    // Windows quietly drops trailing dots and spaces, so
-                    // "CON." and "x.png " are not what they seem.
+                    // Windows drops trailing dots and spaces: "CON." is CON.
                     && !part.ends_with(['.', ' '])
                     // ':' covers drive letters, schemes and hidden streams.
                     && !part.chars().any(|c| c.is_control() || r#":*?"<>|"#.contains(c))
@@ -89,8 +61,7 @@ fn is_plain_relative(name: &str) -> bool {
         })
 }
 
-/// Names that open a device instead of a file on Windows, in any folder and
-/// with any extension: `CON`, `nul.txt`, `COM1`...
+/// Names Windows opens as a device in any folder, with any extension: `CON`, `nul.txt`, `COM1`.
 fn is_device_name(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
     let numbered = matches!(stem.get(..3), Some("COM" | "LPT"))
@@ -153,8 +124,7 @@ mod tests {
 
     #[test]
     fn a_refused_name_is_never_looked_up_on_disk() {
-        // A folder that does not exist: if the name were looked up, the error
-        // would say the file is missing instead of refusing it.
+        // A missing folder: a lookup would report "not found" instead of refusing.
         let err = read(Path::new("no-such-folder"), r"\\127.0.0.1\share\x.bin").unwrap_err();
         assert!(err.starts_with("refusing to open"), "{err}");
     }

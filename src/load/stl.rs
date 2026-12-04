@@ -1,20 +1,5 @@
-//! Loading STL files, the format 3D printers use.
-//!
-//! An STL file is just a list of triangles: no colours, no textures, no
-//! shared corners. There are two spellings of the same content:
-//!
-//! - **binary:** an 80-byte header, a 4-byte triangle count, then 50 bytes
-//!   per triangle (a normal, three corners, two spare bytes);
-//! - **text:** lines such as `vertex 1.0 2.0 3.0` between `facet` and
-//!   `endfacet`.
-//!
-//! Two decisions made here:
-//!
-//! - **Z is up.** 3D-printing tools treat Z as the vertical axis, while the
-//!   rest of this program (like glTF) uses Y. The model is turned so that
-//!   its Z axis becomes Y. A file that was made Y-up will lie on its back.
-//! - **The file's normals are ignored.** Many tools write zeros there.
-//!   The direction each triangle faces is worked out from its corners.
+//! Loads STL (3D printer) files, binary or text: a bare list of triangles.
+//! Z-up is turned to Y-up, and the file's normals are ignored (often zeros).
 
 use crate::math::{Vec3, vec3};
 use crate::model::{Material, Mesh, Model, flat_shaded};
@@ -42,9 +27,8 @@ pub fn load_bytes(bytes: &[u8]) -> Result<Model, String> {
     })
 }
 
-/// A binary file is recognised by its length matching its own triangle
-/// count exactly. (Starting with the word "solid" is not a safe test: some
-/// binary files do too.)
+/// Binary when the length matches its own triangle count exactly; starting
+/// with "solid" is no test, as some binary files do too.
 fn binary_triangle_count(bytes: &[u8]) -> Option<usize> {
     let count = u32::from_le_bytes(bytes.get(80..84)?.try_into().ok()?) as usize;
     (bytes.len() == HEADER + count.checked_mul(PER_TRIANGLE)?).then_some(count)
@@ -94,8 +78,7 @@ fn text_corners(bytes: &[u8]) -> Result<Vec<Vec3>, String> {
 mod tests {
     use super::*;
 
-    /// One triangle lying flat on the printer bed (z = 0), anticlockwise
-    /// seen from above, so it faces up.
+    /// One triangle flat on the printer bed (z = 0), facing up.
     const TEXT: &str = "solid test
   facet normal 0 0 0
     outer loop
@@ -129,8 +112,7 @@ endsolid test
         let v = &model.meshes[0].vertices;
         // Printer "back" (+Y) becomes "away from the viewer" (-Z).
         assert_eq!([v[0].pos, v[1].pos, v[2].pos], [vec3(0.0, 0.0, 0.0), vec3(2.0, 0.0, 0.0), vec3(0.0, 0.0, -3.0)]);
-        // Facing up on the printer bed means facing +Y here, even though the
-        // file's own normal was all zeros.
+        // Facing up means +Y here, though the file's normal was all zeros.
         assert_eq!(v[0].normal, vec3(0.0, 1.0, 0.0));
     }
 

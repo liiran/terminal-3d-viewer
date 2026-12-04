@@ -1,34 +1,10 @@
-"""Record the README demo: the viewer in a real Windows Terminal window that
-is resized while it runs, so the picture can be seen following the size.
+"""Record the README demo: the viewer in a Windows Terminal window that is resized while it runs.
 
-Windows only. Needs Windows Terminal (wt.exe), ffmpeg, Python 3 with numpy,
-and a release build (cargo build --release).
+Only a rectangle over a plain backdrop window is captured, and every frame's margin is checked,
+so nothing else on the desktop can appear. Writes docs/media/demo.mp4 and demo.gif.
 
+Usage (Windows; needs wt.exe, ffmpeg, numpy and a release build):
     python scripts/record-demo.py --ffmpeg C:/path/to/ffmpeg.exe
-
-What it does, step by step:
-
-1. Picks a monitor: a secondary one if there is one (the main monitor is
-   where people usually have their own work open), and a fixed rectangle in
-   its middle, big enough for the terminal at its largest.
-2. Privacy backdrop: opens a plain borderless window of one dark colour that
-   covers exactly that rectangle and stays on top. The recording is taken of
-   that rectangle only, so nothing else on the desktop (other windows, the
-   wallpaper, notifications) can end up in a frame.
-3. Opens a new Windows Terminal window running the viewer, with a title of
-   its own so it can be found, and puts it on top of the backdrop.
-4. Starts ffmpeg's screen grabber (gdigrab) on the rectangle, without the
-   mouse pointer.
-5. Resizes the terminal smoothly: small, then large, then medium. The viewer
-   notices each new size and draws a bigger or smaller picture.
-6. Closes the terminal, the backdrop and ffmpeg, whatever happened.
-7. Checks every frame: the margin between the largest terminal and the edge
-   of the rectangle must be backdrop colour only (or the terminal's shadow
-   on it), and the middle must show the terminal. If either fails, nothing
-   is kept.
-8. Writes docs/media/demo.mp4 (H.264) and docs/media/demo.gif, and a few
-   still frames to out/demo-check/ (git-ignored) to look at by eye before
-   committing. The raw capture is deleted.
 """
 
 import argparse
@@ -107,8 +83,7 @@ def monitors():
 
 
 def capture_rect():
-    """A CAPTURE_W x CAPTURE_H rectangle in the middle of a secondary
-    monitor's work area, or of the main one if it is the only one."""
+    """Top-left of a CAPTURE_W x CAPTURE_H rectangle centred on a secondary monitor, if any."""
     mons = monitors()
     secondary = [m for m in mons if not m[4]]
     left, top, right, bottom, _ = (secondary or mons)[0]
@@ -217,9 +192,8 @@ def record(ffmpeg, model, raw_path):
                         "--suppressApplicationTitle", "-d", ROOT, exe, model], check=True, timeout=20)
         terminal = wait_for_window(TITLE, 15)
         centre = (cx + CAPTURE_W // 2, cy + CAPTURE_H // 2)
-        # Windows Terminal is still setting itself up when its window first
-        # appears and may move or re-stack it, so keep placing it until it
-        # is settled on top of the backdrop.
+        # Windows Terminal may move or re-stack its window while starting up, so
+        # keep placing it until it settles on top of the backdrop.
         end = time.monotonic() + 3.0
         while time.monotonic() < end or not on_top_at(terminal, *centre):
             if time.monotonic() > end + 10:
@@ -279,9 +253,8 @@ def check_margins(ffmpeg, raw_path):
             frame = np.frombuffer(chunk, np.uint8).reshape(CAPTURE_H, CAPTURE_W, 3).astype(int)
             margin = np.ones((CAPTURE_H, CAPTURE_W), bool)
             margin[edge:-edge, edge:-edge] = False
-            # The terminal's drop shadow darkens the backdrop around it, so a
-            # margin pixel may be the backdrop colour times a factor from
-            # 0.4 to 1, but nothing else.
+            # The terminal's shadow may darken the backdrop by a factor of 0.4 to 1;
+            # any other margin colour fails.
             back = np.array(BACKDROP_RGB)
             k = np.clip((frame * back).sum(axis=2) / (back * back).sum(), 0.4, 1.0)
             off = margin & (np.abs(frame - k[..., None] * back).max(axis=2) > 3)

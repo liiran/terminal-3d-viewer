@@ -58,9 +58,8 @@ fn load_model(options: &Options) -> Result<Model, String> {
     }
 }
 
-/// Draw one frame and save the escape codes that would show it. Printing the
-/// file in a terminal at least as large as the picture shows the frame
-/// (for example `cat frame.txt`).
+/// Draw one frame and save the escape codes that show it; `cat frame.txt` in a
+/// large enough terminal displays it.
 fn ansi(scene: &mut Scene, options: &Options, path: &Path) -> Result<(), String> {
     let (width, height) = options.size;
     let mut fb = Framebuffer::new(width, height);

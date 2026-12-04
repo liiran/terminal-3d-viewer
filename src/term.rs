@@ -1,41 +1,21 @@
-//! Turning a picture into text a terminal can show.
-//!
-//! A terminal draws characters, not pixels, but each character cell can have
-//! two colours: one for the character itself and one for the background
-//! behind it. The character `▀` ("upper half block") fills exactly the top
-//! half of its cell. So:
-//!
-//! - text colour       = the pixel in the top half of the cell,
-//! - background colour = the pixel in the bottom half,
-//!
-//! and every cell shows two pixels, one above the other. A terminal 200
-//! columns by 60 rows becomes a 200x120 pixel screen.
-//!
-//! Colours and cursor moves are sent as "escape codes": the ESC character
-//! followed by a short command, for example `ESC[38;2;255;0;0m` for "text
-//! colour red" (38;2 = text colour as red;green;blue, 48;2 = background).
-//!
-//! Sending every cell every frame is slow and can flicker. The [`Encoder`]
-//! remembers the previous frame and sends only the cells that changed.
+//! Turns a picture into terminal text: each cell is a `▀` whose text colour is the top
+//! pixel and background the bottom one. [`Encoder`] sends only cells that changed.
 
 use crate::raster::Framebuffer;
 
 pub const HALF_BLOCK: char = '▀';
 
-/// Ask the terminal to hold the picture still until the matching
-/// [`END_SYNC`], so a half-drawn frame is never visible. Terminals that do
-/// not know this code ignore it.
+/// Asks the terminal to hold the picture until [`END_SYNC`], so a half-drawn
+/// frame never shows. Terminals that do not know it ignore it.
 pub const BEGIN_SYNC: &str = "\x1b[?2026h";
 pub const END_SYNC: &str = "\x1b[?2026l";
 /// Back to the terminal's default colours.
 pub const RESET_COLORS: &str = "\x1b[0m";
 
-/// What is shown for the bottom half of the last row when the picture has an
-/// odd number of pixel rows.
+/// Bottom half of the last row when the picture has an odd number of rows.
 const MISSING_PIXEL: [u8; 3] = [0, 0, 0];
 
-/// Converts frames to escape codes, sending only what changed since the
-/// frame before.
+/// Converts frames to escape codes, sending only what changed since the last one.
 #[derive(Default)]
 pub struct Encoder {
     /// The picture the terminal is showing now, if known.
@@ -64,9 +44,8 @@ impl Encoder {
         self.known = false;
     }
 
-    /// Append to `out` the escape codes that change the terminal's picture
-    /// into `fb`. The picture's top-left pixel goes in the top-left cell.
-    /// Appends nothing at all when no cell changed.
+    /// Append to `out` the escape codes that turn the terminal's picture into
+    /// `fb`. Appends nothing when no cell changed.
     pub fn encode(&mut self, fb: &Framebuffer, out: &mut Vec<u8>) -> Sent {
         let (width, height) = (fb.width, fb.height);
         let full = !self.known || self.size != (width, height);
@@ -118,8 +97,7 @@ impl Encoder {
                 }
                 out.extend_from_slice(HALF_BLOCK.encode_utf8(&mut [0; 4]).as_bytes());
                 cells += 1;
-                // After the last column terminals differ on where the cursor
-                // is, so treat it as unknown there.
+                // Terminals differ on the cursor after the last column: treat it as unknown.
                 cursor = (col + 1 < width).then_some((row, col + 1));
             }
         }
@@ -146,7 +124,6 @@ fn push_color(out: &mut Vec<u8>, prefix: &[u8], color: [u8; 3]) {
     out.push(b'm');
 }
 
-/// Append a number in decimal.
 fn push_number(out: &mut Vec<u8>, mut n: usize) {
     let mut digits = [0u8; 20];
     let mut i = digits.len();
@@ -258,8 +235,7 @@ mod tests {
         assert_eq!(text, "\x1b[?2026h\x1b[1;1H\x1b[38;2;255;0;0m\x1b[48;2;0;0;0m▀\x1b[0m\x1b[?2026l");
     }
 
-    /// A very small terminal: understands exactly the codes the encoder
-    /// uses and keeps the two colours of every cell.
+    /// A tiny terminal that understands just the encoder's codes and keeps each cell's colours.
     struct FakeTerminal {
         width: usize,
         /// (text colour, background colour) per cell; `None` = never drawn.

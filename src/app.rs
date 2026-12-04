@@ -1,8 +1,5 @@
-//! The interactive viewer: the model spinning in the terminal, with keys.
-//!
-//! The rules for what each key does live in [`Controls`], which knows
-//! nothing about terminals and is tested on its own. [`run`] is the thin
-//! loop around it: read keys, draw a frame, send the changed cells.
+//! The interactive viewer. [`Controls`] holds the key rules (tested without a
+//! terminal); [`run`] loops: read keys, draw a frame, send the changed cells.
 
 use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
@@ -20,7 +17,6 @@ pub const SPIN_DEGREES_PER_SECOND: f32 = 36.0;
 /// Frames drawn per second, at most.
 const TARGET_FPS: u64 = 30;
 
-/// The keys the viewer understands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Quit,
@@ -75,11 +71,8 @@ impl Controls {
     }
 }
 
-/// Which viewer key, if any, a keyboard event stands for.
-///
-/// Windows reports both the press and the release of a key. Only presses
-/// (and auto-repeats while a key is held) count, or every key would act
-/// twice.
+/// Which viewer key, if any, an event stands for. Releases are ignored: Windows
+/// reports them too, so every key would act twice.
 pub fn key_for(event: &KeyEvent) -> Option<Key> {
     if event.kind == KeyEventKind::Release {
         return None;
@@ -192,11 +185,8 @@ fn frame_loop(scene: &mut Scene, start: View) -> std::io::Result<()> {
             stdout.flush()?;
         }
 
-        // Handle keys until it is time for the next frame. `poll` waits in
-        // whole ticks of the system timer (15.6 ms on Windows), so waiting
-        // the full time overshoots: a 33 ms frame took 47 ms, about 21 frames
-        // per second. So listen for keys for all but the last tick, then wait
-        // out the rest with `sleep`, which is precise.
+        // `poll` waits in 15.6 ms timer ticks on Windows (giving ~21 fps, not 30), so
+        // poll for keys for all but the last tick, then `sleep`, which is precise.
         loop {
             let wait = frame_time.saturating_sub(frame_start.elapsed());
             if !event::poll(wait.saturating_sub(Duration::from_millis(16)))? {

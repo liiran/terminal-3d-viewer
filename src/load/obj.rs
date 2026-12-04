@@ -1,24 +1,5 @@
-//! Loading Wavefront OBJ files, an old and very common text format.
-//!
-//! An OBJ file is a list of lines. The ones used here:
-//!
-//! ```text
-//! v  1.0 2.0 3.0        a position
-//! vt 0.5 0.25           a texture coordinate
-//! vn 0.0 1.0 0.0        a normal
-//! f  1/1/1 2/2/1 3/3/1  a face: position/texture/normal numbers per corner
-//! mtllib shapes.mtl     the file that describes the materials
-//! usemtl red_paint      use this material for the faces that follow
-//! ```
-//!
-//! Numbers in `f` lines count from 1, and negative numbers count back from
-//! the most recent entry. Faces with more than three corners are split into
-//! triangles. From the material file, only the colour (`Kd`) and the colour
-//! texture (`map_Kd`) are used.
-//!
-//! One trap: OBJ puts `vt 0 0` at the BOTTOM-left of the picture, while the
-//! rest of this program (like glTF) has it at the top-left. The second
-//! texture coordinate is flipped on loading.
+//! Loads Wavefront OBJ text files and their `.mtl` materials (colour and texture only).
+//! OBJ puts `vt 0 0` at the picture's bottom-left, so v is flipped to our top-left.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -30,8 +11,7 @@ use crate::texture::{MAX_PICTURES, MAX_TOTAL_TEXELS, Texture, srgb_to_linear};
 
 /// The colour of faces that name no material.
 const DEFAULT_COLOR: [f32; 4] = [0.6, 0.6, 0.62, 1.0];
-/// Materials kept from a model's material files; later ones are ignored and
-/// their faces drawn in the default grey. Real models have tens or hundreds.
+/// Materials kept from material files; faces using later ones get the default grey.
 const MAX_MATERIALS: usize = 65_536;
 /// Different material files one OBJ may name. Most name one.
 const MAX_MATERIAL_FILES: usize = 64;
@@ -115,8 +95,7 @@ pub fn load_str(text: &str, folder: Option<&Path>) -> Result<Model, String> {
         let all_have_normals = group.corners.iter().all(|c| c.normal.is_some());
         let uv_of = |c: &Corner| c.uv.map(|i| uvs[i]).unwrap_or_default();
         let (vertices, indices) = if all_have_normals {
-            // Corners that name the same position, texture coordinate and
-            // normal become one shared vertex.
+            // Corners naming the same position, uv and normal share one vertex.
             let mut seen: HashMap<Corner, u32> = HashMap::new();
             let mut vertices = Vec::new();
             let indices = group
@@ -155,9 +134,7 @@ struct Group {
 
 /// The texture files read so far.
 struct Pictures {
-    /// File name -> index in `model.textures`, so a picture shared by
-    /// several materials is decoded once. `None` for one that could not be
-    /// used.
+    /// File name -> index in `model.textures`, so each is decoded once; `None` if unusable.
     by_name: HashMap<String, Option<usize>>,
     /// What is left of [`MAX_TOTAL_TEXELS`].
     texels_left: usize,
@@ -196,10 +173,8 @@ fn three<'a>(words: &mut impl Iterator<Item = &'a str>) -> Option<Vec3> {
     Some(vec3(number_from(words.next())?, number_from(words.next())?, number_from(words.next())?))
 }
 
-/// Read a `.mtl` file: `newmtl name` starts a material, `Kd r g b` is its
-/// colour, `map_Kd file` its texture. A texture that cannot be read, is
-/// refused (see [`linked`]), or comes after [`MAX_PICTURES`] other picture
-/// names, leaves the plain colour.
+/// Read a `.mtl` file: `newmtl` starts a material, `Kd` sets its colour, `map_Kd` its
+/// texture. A texture that is unreadable, refused or over the limit leaves plain colour.
 fn read_materials(
     text: &str,
     folder: &Path,
@@ -221,8 +196,7 @@ fn read_materials(
             }
             (Some("Kd"), Some(i)) => {
                 if let Some(c) = three(&mut words) {
-                    // Colours in material files are written the way they
-                    // look on screen (sRGB), like picture files.
+                    // Material colours are sRGB, like picture files.
                     let linear = |v: f32| srgb_to_linear((v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
                     model.materials[i].base_color = [linear(c.x), linear(c.y), linear(c.z), 1.0];
                 }
@@ -232,8 +206,7 @@ fn read_materials(
                 if let Some(name) = words.last() {
                     model.materials[i].texture = match pictures.by_name.get(name) {
                         Some(&known) => known,
-                        // `a.png`, `./a.png`, `x/../a.png`... can all name one
-                        // file, so the names are counted, not the files.
+                        // `a.png` and `./a.png` are one file, so names are counted, not files.
                         None if pictures.by_name.len() >= MAX_PICTURES => None,
                         None => {
                             let texels_left = &mut pictures.texels_left;
@@ -289,8 +262,7 @@ f 1/1/1 2/2/1 3/3/1 4/4/1
     fn texture_coordinates_are_flipped_so_zero_is_the_top_of_the_picture() {
         let model = load_str(SQUARE, None).unwrap();
         let v = &model.meshes[0].vertices;
-        // The bottom-left corner of the square has `vt 0 0`, which in OBJ
-        // means the bottom-left of the picture: (0, 1) for us.
+        // OBJ `vt 0 0` is the picture's bottom-left: (0, 1) for us.
         assert_eq!(v[0].uv, vec2(0.0, 1.0));
         assert_eq!(v[3].uv, vec2(0.0, 0.0), "top-left corner shows the top-left of the picture");
     }
@@ -328,8 +300,7 @@ f 1/1/1 2/2/1 3/3/1 4/4/1
 
     #[test]
     fn material_file_supplies_colours_and_a_texture() {
-        // Written to a scratch folder: an OBJ's materials live in files
-        // beside it.
+        // Material files live beside the OBJ, so use a scratch folder.
         let folder = std::env::temp_dir().join(format!("terminal-3d-viewer-obj-test-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         // 1x2 picture: red on top, blue below.
@@ -354,8 +325,7 @@ f 1/1/1 2/2/1 3/3/1 4/4/1
         let texture = &model.textures[model.materials[2].texture.expect("painted has a texture")];
         let top = texture.sample(0.5, 0.25, 0);
         assert_eq!([linear_to_srgb(top[0]), linear_to_srgb(top[2])], [255, 0], "top of the picture is red");
-        // The square before any usemtl, and the face with an unknown
-        // material, both fall back to the default.
+        // Faces before any usemtl or with an unknown material get the default.
         assert_eq!(by_material(0).indices.len(), 6 + 3);
         assert_eq!(model.materials[0].base_color, DEFAULT_COLOR);
     }
@@ -379,8 +349,8 @@ f 1/1/1 2/2/1 3/3/1 4/4/1
         std::fs::remove_dir_all(&folder).unwrap();
         let model = model.unwrap();
 
-        // Materials 1..=4 are a, b, c, d. Names are taken relative to the
-        // model's folder, so "paint.png" alone is not found.
+        // Materials 1..=4 are a, b, c, d. Names are relative to the model's
+        // folder, so "paint.png" alone is not found.
         let textures: Vec<Option<usize>> = model.materials[1..].iter().map(|m| m.texture).collect();
         assert_eq!(textures, [Some(0), None, Some(0), None]);
         assert_eq!(model.textures.len(), 1, "the shared picture is decoded once");

@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-# Print the speed table used in the README.
-#
-# Runs `--bench` several times per model and reports the median of each
-# figure, so one unlucky run does not decide the number.
-#
-# Usage:  bash scripts/bench-table.sh [runs] [cells]
-#         bash scripts/bench-table.sh 7 200x60
-#
-# Needs a release build (cargo build --release) and the test models
-# (bash scripts/fetch-models.sh).
+# README speed table: the median of several `--bench` runs per model (needs a release build and models/).
+# Usage:  bash scripts/bench-table.sh [runs] [cells]    e.g. 7 200x60
 set -euo pipefail
 
 RUNS="${1:-7}"

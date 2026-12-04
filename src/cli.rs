@@ -135,10 +135,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
     }
 }
 
-/// Refuse an output file that is the model itself, as in
-/// `model.obj --ansi model.obj`, which would replace the model with a picture.
-/// The paths are compared as written and, when both exist, as full paths, so
-/// `./model.obj` or `models/../model.obj` are caught too.
+/// Refuse an output file that is the model itself (`model.obj --ansi model.obj`),
+/// however it is spelled: full paths are compared too, catching `./model.obj`.
 pub fn check_output(model: &Path, output: &Path) -> Result<(), String> {
     let same = model == output || matches!((model.canonicalize(), output.canonicalize()), (Ok(a), Ok(b)) if a == b);
     if same {
@@ -161,12 +159,8 @@ fn parse_size(text: &str, rows_to_pixels: usize) -> Result<(usize, usize), Strin
     Ok((w, h))
 }
 
-/// `text` made safe to print: control characters are shown as codes such
-/// as `\u{1b}` instead of being sent to the terminal.
-///
-/// Messages can quote text from inside a model file, and a terminal acts on
-/// control characters: ESC ] 0 ; ... sets the window title, ESC ] 52 ; ...
-/// writes to the clipboard, and cursor moves can print over a real error.
+/// `text` with control characters shown as codes like `\u{1b}`. Errors quote model
+/// files, whose escape codes could set the title, write the clipboard or hide text.
 pub fn printable(text: &str) -> String {
     text.chars().map(|c| if c.is_control() { c.escape_unicode().to_string() } else { c.to_string() }).collect()
 }

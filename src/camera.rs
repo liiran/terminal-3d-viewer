@@ -1,8 +1,5 @@
-//! Where the model is looked at from.
-//!
-//! The camera never moves. The model is turned in front of it, like an
-//! object on a rotating display stand, and the camera is placed just far
-//! enough away that the whole model fits in the picture at every angle.
+//! A fixed camera: the model turns in front of it like on a display stand, and
+//! the camera sits just far enough away that the model fits at every angle.
 
 use crate::math::{Mat4, vec3};
 use crate::model::Bounds;
@@ -57,26 +54,21 @@ pub struct Camera {
     pub world_to_clip: Mat4,
 }
 
-/// Work out the matrices for a picture of `width` x `height` pixels.
-///
-/// `pixel_aspect` is the width of one pixel divided by its height: 1 for a
-/// PNG, and also about 1 for half a terminal character cell, since cells are
-/// usually about twice as tall as they are wide.
+/// Matrices for a `width` x `height` picture. `pixel_aspect` is pixel width / height:
+/// 1 for a PNG, and about 1 for half a terminal cell (cells are ~2x taller than wide).
 pub fn frame(bounds: Bounds, view: View, width: usize, height: usize, pixel_aspect: f32) -> Camera {
     let view = view.clamped();
     // A model that is a single point still needs a sensible distance.
     let radius = if bounds.radius > 0.0 && bounds.radius.is_finite() { bounds.radius } else { 1.0 };
     let aspect = (width.max(1) as f32 * pixel_aspect) / height.max(1) as f32;
 
-    // The ball around the model must fit both top-to-bottom and
-    // side-to-side, so use whichever viewing angle is narrower.
+    // The ball around the model must fit both ways, so use the narrower angle.
     let half_y = FOV_Y_DEGREES.to_radians() * 0.5;
     let half_x = (half_y.tan() * aspect).atan();
     let distance = radius * MARGIN / half_y.min(half_x).sin() / view.zoom;
 
-    // Near and far planes hug the ball, which keeps depth values precise.
-    // When zoomed in past the ball's surface the near plane stays a little
-    // in front of the camera and cuts the model open.
+    // Near and far hug the ball to keep depth precise. Zoomed inside the ball,
+    // the near plane stays just ahead of the camera and cuts the model open.
     let near = ((distance - radius) * 0.9).max(radius * 0.02);
     let far = distance + radius * 1.1;
 
@@ -163,9 +155,8 @@ mod tests {
 
     #[test]
     fn wide_pixels_squash_the_picture_so_the_model_keeps_its_shape() {
-        // With pixels twice as wide as tall, a 50x100 picture is square on
-        // screen, so a point as far right as another is up must land at the
-        // same fraction of the picture in each direction.
+        // With 2:1 pixels a 50x100 picture is square on screen, so a step right
+        // and an equal step up must land at the same fraction of the picture.
         let camera = frame(BOUNDS, View { yaw: 0.0, pitch: 0.0, zoom: 1.0 }, 50, 100, 2.0);
         let right = project(&camera, BOUNDS.center + vec3(1.0, 0.0, 0.0)).x;
         let up = project(&camera, BOUNDS.center + vec3(0.0, 1.0, 0.0)).y;

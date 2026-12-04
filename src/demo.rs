@@ -1,8 +1,5 @@
-//! A built-in test model: a cube with the letter "F" on every face.
-//!
-//! "F" looks different under every flip and rotation, so one glance at a
-//! picture of this cube shows whether textures are mirrored or upside down.
-//! Each face has its own tint, so swapped faces show too.
+//! Built-in test cube with an "F" on every face: an "F" shows any flip or rotation
+//! at a glance, and each face's own tint shows swapped faces.
 
 use crate::math::{Vec3, vec2, vec3};
 use crate::model::{Material, Mesh, Model, Vertex};
@@ -34,17 +31,14 @@ pub fn letter_f_texture() -> Texture {
     texture
 }
 
-/// The cube, 1 unit on a side, centred on the origin.
-///
-/// Tints: +X red, -X cyan, +Y green, -Y magenta, +Z (front) white,
-/// -Z (back) yellow.
+/// The cube, 1 unit on a side, centred on the origin. Tints: +X red, -X cyan,
+/// +Y green, -Y magenta, +Z (front) white, -Z (back) yellow.
 pub fn cube() -> Model {
     const X: Vec3 = vec3(1.0, 0.0, 0.0);
     const Y: Vec3 = vec3(0.0, 1.0, 0.0);
     const Z: Vec3 = vec3(0.0, 0.0, 1.0);
-    // (outward normal, "right" on the face, "up" on the face, tint).
-    // Right x up = normal, so the corners below run anticlockwise when seen
-    // from outside.
+    // (outward normal, face right, face up, tint). Right x up = normal, so the
+    // corners run anticlockwise seen from outside.
     let faces = [
         (Z, X, Y, [1.0, 1.0, 1.0]),
         (-Z, -X, Y, [1.0, 0.9, 0.2]),

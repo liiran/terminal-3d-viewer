@@ -1,23 +1,5 @@
-//! Loading glTF files (`.glb` and `.gltf`).
-//!
-//! The `gltf` crate reads the file's JSON description and finds the binary
-//! part of a `.glb`. This module fetches the data that description points
-//! to, decodes the pictures it needs and turns the whole into a [`Model`]:
-//!
-//! - **Scene and nodes.** A glTF file is a tree of "nodes". Each node can
-//!   carry a mesh and a placement (move, rotate, scale) relative to its
-//!   parent. A car might be one body node with four wheel nodes that all
-//!   reuse the same wheel mesh. The tree is flattened here: every mesh is
-//!   copied into place, so the renderer never sees nodes.
-//! - **Primitives.** A glTF mesh is a list of "primitives", each a triangle
-//!   list with one material. Each becomes one [`Mesh`].
-//! - **Materials.** Only the base colour is used: a colour factor, and
-//!   optionally a texture it multiplies.
-//!
-//! The `gltf` crate is used only to understand the file. The `.bin` files
-//! and pictures a `.gltf` names are read here, through [`linked::read`],
-//! which refuses names that point at network shares or devices. Only the
-//! pictures used as base colours are decoded.
+//! Loads glTF (`.glb`, `.gltf`): the node tree is flattened into placed meshes, one
+//! [`Mesh`] per primitive, base colour only. Linked files go through `linked::read`.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -33,12 +15,11 @@ use crate::texture::{MAX_PICTURES, MAX_TOTAL_TEXELS, Texture, Wrap};
 
 /// Deeper node trees than this are treated as broken.
 const MAX_DEPTH: usize = 128;
-/// Node visits allowed, counting every copy. A node that lists itself as
-/// its own child would otherwise be visited 2^128 times.
+/// Node visits, counting every copy: a node that is its own child would
+/// otherwise be visited 2^128 times.
 const MAX_NODE_VISITS: usize = 1_000_000;
-/// Mesh parts ("primitives") placed, counting every copy, including points
-/// and lines that are skipped. A looping node whose mesh has thousands of
-/// parts would otherwise take minutes while staying under the node limit.
+/// Primitives placed, counting copies and skipped points and lines, so a looping
+/// node with many parts cannot take minutes.
 const MAX_PRIMITIVE_PLACEMENTS: usize = 1_000_000;
 
 /// Load a `.glb` or `.gltf` file. Files it names are looked for beside it.
@@ -53,9 +34,8 @@ pub fn load_slice(bytes: &[u8]) -> Result<Model, String> {
 }
 
 fn load(bytes: &[u8], folder: Option<&Path>) -> Result<Model, String> {
-    // The gltf crate panics on some malformed files instead of returning an
-    // error (an index past the end of a list, a buffer shorter than an
-    // accessor claims). Treat that as the broken file it is.
+    // The gltf crate panics on some malformed files (e.g. a buffer shorter than
+    // an accessor claims); report that as a broken file.
     match quietly(|| read_and_build(bytes, folder)) {
         Ok(result) => result,
         Err(_) => Err("the file is malformed (the glTF reader gave up on it)".into()),
@@ -66,8 +46,8 @@ fn load(bytes: &[u8], folder: Option<&Path>) -> Result<Model, String> {
 fn quietly<T>(f: impl FnOnce() -> T) -> std::thread::Result<T> {
     use std::cell::Cell;
     thread_local!(static QUIET: Cell<bool> = const { Cell::new(false) });
-    // The panic hook is shared by all threads, so it is set once and asks
-    // the panicking thread whether it is inside `quietly`.
+    // The panic hook is global, so it is set once and stays silent only for
+    // a thread that is inside `quietly`.
     static HOOK: std::sync::Once = std::sync::Once::new();
     HOOK.call_once(|| {
         let default = std::panic::take_hook();
@@ -105,8 +85,7 @@ fn read_and_build(bytes: &[u8], folder: Option<&Path>) -> Result<Model, String> 
     build(&document, &buffers, folder)
 }
 
-/// The bytes a glTF `uri` stands for: data written into the URI itself
-/// (`data:...;base64,...`), or a file beside the model.
+/// The bytes a glTF `uri` stands for: inline `data:...;base64,...` or a file beside the model.
 fn read_uri(uri: &str, folder: Option<&Path>) -> Result<Vec<u8>, String> {
     if let Some(data) = uri.strip_prefix("data:") {
         let (_, encoded) = data.split_once(";base64,").ok_or("only base64 data URIs are understood")?;
@@ -171,8 +150,7 @@ struct Builder<'a> {
     model: Model,
     /// Index of the material used by primitives that name none.
     default_material: usize,
-    /// (image index, wrap) -> index into `model.textures`, or `None` for a
-    /// picture left out because the model's pictures were already too large.
+    /// (image, wraps) -> index into `model.textures`; `None` if over the picture budget.
     textures: HashMap<(usize, Wrap, Wrap), Option<usize>>,
     /// What is left of the limits on the whole model.
     triangles_left: usize,
@@ -242,9 +220,8 @@ impl Builder<'_> {
         })
     }
 
-    /// Decode a picture into a texture the first time it is needed. `None`
-    /// when the model's pictures together are too large to take this one too,
-    /// or when [`MAX_PICTURES`] others came first.
+    /// Decode a picture the first time it is needed. `None` when over the texel
+    /// budget or past [`MAX_PICTURES`].
     fn texture(&mut self, image: usize, wrap_u: Wrap, wrap_v: Wrap) -> Result<Option<usize>, String> {
         if let Some(&known) = self.textures.get(&(image, wrap_u, wrap_v)) {
             return Ok(known);
@@ -279,8 +256,7 @@ impl Builder<'_> {
         self.nodes_left = self.nodes_left.checked_sub(1).ok_or_else(|| {
             format!("the scene places more than {MAX_NODE_VISITS} nodes (its node tree may loop back on itself)")
         })?;
-        // A child's placement is relative to its parent, so the parent's
-        // matrix goes on the left: child first, then parent.
+        // A child is placed relative to its parent: apply the child, then the parent.
         let local = Mat4 { cols: node.transform().matrix() };
         let world = parent * local;
         if let Some(mesh) = node.mesh() {
@@ -330,8 +306,7 @@ impl Builder<'_> {
             let Some(mut indices) = triangle_list(primitive.mode(), &listed) else { continue };
             indices.retain_triangles_within(positions.len());
             if mirrored {
-                // A mirror image has its corners in the opposite order. Swap
-                // two corners of each triangle so the front stays the front.
+                // A mirror reverses corner order; swap two so the front stays the front.
                 for tri in indices.as_chunks_mut::<3>().0 {
                     tri.swap(1, 2);
                 }
@@ -454,9 +429,8 @@ mod tests {
     /// One triangle in the z = 0 plane, anticlockwise seen from +Z.
     const TRIANGLE: [f32; 9] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
-    /// A .glb holding `TRIANGLE` with positions only. `nodes` and
-    /// `materials` are JSON fragments; `primitive_extra` is added to the
-    /// primitive (for example `,"material":0`).
+    /// A .glb holding `TRIANGLE`. The other arguments are JSON fragments;
+    /// `primitive_extra` is added to the primitive (e.g. `,"material":0`).
     fn triangle_glb(nodes: &str, scene_nodes: &str, materials: &str, primitive_extra: &str) -> Vec<u8> {
         let json = format!(
             r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[{scene_nodes}]}}],
@@ -514,9 +488,8 @@ mod tests {
 
     #[test]
     fn a_child_node_is_placed_relative_to_its_parent() {
-        // Parent: quarter turn about Y. Child: move 5 along its own X.
-        // The child's X axis points along world -Z after the parent's turn,
-        // so the triangle's first corner must land at (0, 0, -5).
+        // Parent: quarter turn about Y. Child: move 5 along its own X, which the
+        // turn points along world -Z, so the first corner lands at (0, 0, -5).
         let half = std::f32::consts::FRAC_PI_4;
         let nodes = format!(
             r#"{{"children":[1],"rotation":[0,{},0,{}]}},{{"mesh":0,"translation":[5,0,0]}}"#,
@@ -623,8 +596,7 @@ mod tests {
         assert_eq!(rgb(0.25, 0.25), [255, 0, 0], "top-left of the picture");
         assert_eq!(rgb(0.75, 0.25), [0, 255, 0], "top-right");
         assert_eq!(rgb(0.25, 0.75), [0, 0, 255], "bottom-left");
-        // The top-left corner of the square (vertex 3) shows the top-left of
-        // the picture.
+        // The square's top-left corner (vertex 3) shows the picture's top-left.
         assert_eq!(mesh.vertices[3].uv, vec2(0.0, 0.0));
         assert_eq!(mesh.vertices[1].uv, vec2(1.0, 1.0));
     }
@@ -750,7 +722,6 @@ mod tests {
         assert!(load_slice(&bytes).is_err());
     }
 
-    /// A folder of its own for a test that writes files.
     fn scratch_folder(name: &str) -> std::path::PathBuf {
         let folder = std::env::temp_dir().join(format!("terminal-3d-viewer-{name}-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("data")).unwrap();

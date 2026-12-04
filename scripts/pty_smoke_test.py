@@ -1,23 +1,10 @@
-"""Run the interactive viewer inside an invisible pseudo-terminal (Windows).
-
-The interactive mode cannot be tested from a script in the normal way: it
-refuses to start unless it is attached to a terminal. Windows can create a
-"pseudo console": a terminal with no window, whose screen output arrives
-on a pipe and whose keyboard is another pipe. This script starts the viewer
-in one, presses some keys, and checks that:
-
-- half-block characters in 24-bit colour were drawn,
-- pausing with space stops the output and resuming restarts it,
-- an arrow key causes a redraw while paused,
-- making the terminal larger redraws the picture at the new size,
-- `q` ends the program with exit code 0,
-- the terminal was put back (alternate screen left, cursor shown again).
+"""Run the interactive viewer in a hidden Windows pseudo console, press keys, and check it
+draws, pauses, redraws on keys and resize, quits with 0 and restores the terminal.
 
 Usage:
     python scripts/pty_smoke_test.py target/release/terminal-3d-viewer.exe --demo
 
-Windows 10 version 1809 or later only. Uses nothing outside the standard
-library.
+Windows 10 1809 or later; standard library only.
 """
 import ctypes
 import os
@@ -116,9 +103,8 @@ class Session:
         )
         startup = STARTUPINFOEXW()
         startup.StartupInfo.cb = ctypes.sizeof(STARTUPINFOEXW)
-        # "Use these standard handles", with none given: without this the
-        # child would inherit this script's own (possibly redirected) output
-        # instead of using the pseudo console.
+        # Standard handles flag with none given; without it the child inherits this
+        # script's (maybe redirected) output instead of the pseudo console.
         startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES
         startup.lpAttributeList = ctypes.cast(self.attributes, ctypes.c_void_p)
         self.process = PROCESS_INFORMATION()

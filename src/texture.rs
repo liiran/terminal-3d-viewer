@@ -1,27 +1,14 @@
-//! Textures: the pictures that get wrapped around a model.
-//!
-//! A texture coordinate `(u, v)` says which point of the picture a vertex
-//! shows. `(0, 0)` is the top-left corner of the picture and `(1, 1)` the
-//! bottom-right, which is how glTF defines it.
-//!
-//! Colours in image files are stored in sRGB, a curve that spends more of the
-//! 0..255 range on dark shades because eyes are more sensitive there. Light
-//! does not add up correctly on that curve, so texels are converted to
-//! "linear" values (proportional to actual light) when sampled, and converted
-//! back when a pixel is written.
+//! Textures: pictures wrapped around a model. `(u, v) = (0, 0)` is the top-left.
+//! Texels are stored as sRGB and turned into linear light for blending.
 
 use std::sync::OnceLock;
 
-/// The widest or tallest picture accepted. A terminal shows a few hundred
-/// pixels across, so even this is far more detail than can be seen.
+/// Largest picture side accepted; a terminal shows only a few hundred pixels.
 pub const MAX_SIDE: u32 = 8192;
-/// Pixels allowed across all of a model's pictures: one of `MAX_SIDE` x
-/// `MAX_SIDE`, or sixteen 2048 x 2048 ones like DamagedHelmet's. Stored at
-/// 4 bytes per pixel plus a third for the smaller copies, that is 360 MB.
+/// Pixels across all of a model's pictures, to cap memory at about 360 MB
+/// (e.g. one 8192x8192 picture or sixteen 2048x2048 ones).
 pub const MAX_TOTAL_TEXELS: usize = (MAX_SIDE * MAX_SIDE) as usize;
-/// Different pictures one model may use; parts that name more are drawn in
-/// their plain colour. Each one is a file to read and decode, and real
-/// models use a handful.
+/// Pictures one model may use, each a file to decode; extra parts get plain colour.
 pub const MAX_PICTURES: usize = 1024;
 
 /// What to do with texture coordinates outside 0..1.
@@ -42,19 +29,15 @@ struct Level {
     texels: Vec<[u8; 4]>,
 }
 
-/// A picture plus smaller copies of itself ("mip levels"), each half the size
-/// of the one before.
-///
-/// The smaller copies matter in a terminal: a 2048x2048 texture drawn onto a
-/// model that covers 100 pixels would otherwise pick texels almost at random
-/// and sparkle as the model turns.
+/// A picture plus "mip levels", copies each half the size of the one before.
+/// They stop a large texture drawn small from sparkling as the model turns.
 pub struct Texture {
     levels: Vec<Level>,
     pub wrap_u: Wrap,
     pub wrap_v: Wrap,
 }
 
-/// Convert one sRGB channel (0..=255) to linear light (0.0..=1.0).
+/// One sRGB channel (0..=255) to linear light (0.0..=1.0).
 pub fn srgb_to_linear(c: u8) -> f32 {
     static LUT: OnceLock<[f32; 256]> = OnceLock::new();
     LUT.get_or_init(|| {
@@ -69,7 +52,7 @@ pub fn srgb_to_linear(c: u8) -> f32 {
 
 const TO_SRGB_STEPS: usize = 4096;
 
-/// Convert linear light (clamped to 0.0..=1.0) to one sRGB channel.
+/// Linear light (clamped to 0.0..=1.0) to one sRGB channel.
 pub fn linear_to_srgb(c: f32) -> u8 {
     static LUT: OnceLock<Vec<u8>> = OnceLock::new();
     let lut = LUT.get_or_init(|| {
@@ -88,7 +71,6 @@ pub fn linear_to_srgb(c: f32) -> u8 {
 
 impl Texture {
     /// Build a texture from rows of RGBA pixels, top row first.
-    ///
     /// Panics if `texels.len() != width * height` or either size is zero.
     pub fn from_rgba8(width: usize, height: usize, texels: Vec<[u8; 4]>) -> Texture {
         assert!(width > 0 && height > 0, "texture must not be empty");
@@ -101,15 +83,8 @@ impl Texture {
         Texture { levels, wrap_u: Wrap::Repeat, wrap_v: Wrap::Repeat }
     }
 
-    /// Decode a PNG or JPEG file held in memory.
-    ///
-    /// A picture file can be tiny yet unpack to gigabytes (a 0.5 MB PNG of
-    /// 11 500 x 11 500 plain pixels needs 500 MB), so its size is read from
-    /// its header first. Pictures wider or taller than [`MAX_SIDE`] are
-    /// refused. A picture that would take the model's pictures past
-    /// `texels_left` pixels in total gives `Ok(None)`: it is left out and that
-    /// part of the model is drawn in its plain colour. Otherwise
-    /// `texels_left` is reduced by the picture's size.
+    /// Decode a PNG or JPEG, checking its header size first (a tiny file can unpack to
+    /// gigabytes). Over the `texels_left` budget gives `Ok(None)`; else it is spent.
     pub fn decode(bytes: &[u8], texels_left: &mut usize) -> Result<Option<Texture>, String> {
         let reader =
             || image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string());
@@ -138,9 +113,8 @@ impl Texture {
         self.levels[0].height
     }
 
-    /// Which mip level to use when one screen pixel covers
-    /// `texels_per_pixel` texels of the full-size picture (measured as an
-    /// area). 1 or less means the full-size picture.
+    /// Mip level for when one pixel covers `texels_per_pixel` full-size texels
+    /// (by area). 1 or less means the full-size picture.
     pub fn level_for(&self, texels_per_pixel: f32) -> usize {
         if texels_per_pixel.is_nan() || texels_per_pixel <= 1.0 {
             return 0;
@@ -150,10 +124,8 @@ impl Texture {
         level.min(self.levels.len() - 1)
     }
 
-    /// Colour at `(u, v)`: linear red, green, blue, then alpha.
-    ///
-    /// Blends the four texels around the point ("bilinear filtering") so the
-    /// picture does not look blocky when it is drawn larger than it is.
+    /// Linear RGBA at `(u, v)`, blending the four nearest texels (bilinear) so a
+    /// picture drawn larger than it is does not look blocky.
     pub fn sample(&self, u: f32, v: f32, level: usize) -> [f32; 4] {
         let l = &self.levels[level.min(self.levels.len() - 1)];
         // Texel centres sit at half-integers: texel 0 covers 0..1.
@@ -161,8 +133,7 @@ impl Texture {
         let y = v * l.height as f32 - 0.5;
         let (x0, y0) = (floor(x), floor(y));
         let (fx, fy) = (x - x0, y - y0);
-        // Non-finite coordinates saturate to a huge index and then wrap or
-        // clamp like any other out-of-range value.
+        // Non-finite coordinates saturate to a huge index, then wrap like any other.
         let (xi, yi) = (x0 as i64, y0 as i64);
         let xa = wrap_index(xi, l.width, self.wrap_u);
         let xb = wrap_index(xi.saturating_add(1), l.width, self.wrap_u);
@@ -182,8 +153,8 @@ impl Texture {
     }
 }
 
-/// The same as `x.floor()`, written out because on plain x86-64 that is a
-/// call into the C library, made twice for every textured pixel.
+/// Same as `x.floor()`, written out because `floor` is a slow C-library call on
+/// Windows, made twice per textured pixel. Exact for |x| < 2^23.
 #[inline(always)]
 fn floor(x: f32) -> f32 {
     // From 2^23 up every f32 is already whole; NaN and infinities land here too.
@@ -212,9 +183,8 @@ fn wrap_index(i: i64, size: usize, wrap: Wrap) -> usize {
     }
 }
 
-/// Average each 2x2 block into one texel. The averaging is done on linear
-/// values so that, for example, a black-and-white checker shrinks to the grey
-/// it actually looks like from far away.
+/// Average each 2x2 block into one texel, in linear light, so a black and white
+/// checker shrinks to the grey it looks like from afar.
 fn half_size(src: &Level) -> Level {
     let width = (src.width / 2).max(1);
     let height = (src.height / 2).max(1);
@@ -261,8 +231,7 @@ mod tests {
         [linear_to_srgb(c[0]), linear_to_srgb(c[1]), linear_to_srgb(c[2])]
     }
 
-    /// Check `floor` against exact double-precision floor for every
-    /// `step`-th f32, sign of zero included.
+    /// Check `floor` against f64 floor for every `step`-th f32, sign of zero included.
     fn check_floor(step: usize) {
         for bits in (0..=u32::MAX).step_by(step) {
             let x = f32::from_bits(bits);
@@ -279,8 +248,7 @@ mod tests {
         assert!(floor(-0.0).is_sign_negative() && floor(0.0).is_sign_positive());
         assert!(floor(f32::NAN).is_nan());
         assert_eq!(floor(f32::NEG_INFINITY), f32::NEG_INFINITY);
-        // Just either side of every whole number a texture coordinate can
-        // reach in a large picture.
+        // Either side of every whole number a large picture's coordinates reach.
         for k in -1_000_000..=1_000_000 {
             let x = k as f32;
             for y in [x.next_down(), x, x.next_up()] {
@@ -290,8 +258,7 @@ mod tests {
         check_floor(1009);
     }
 
-    /// All 4,294,967,296 f32 values; takes a while.
-    /// Run with `cargo test --release -- --ignored`.
+    /// All 2^32 f32 values; slow. Run with `cargo test --release -- --ignored`.
     #[test]
     #[ignore]
     fn floor_matches_exact_arithmetic_for_every_f32() {

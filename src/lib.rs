@@ -1,7 +1,5 @@
-//! terminal-3d-viewer: a 3D model viewer for the terminal.
-//!
-//! The crate is split so that everything except the interactive loop can be
-//! used and tested without a terminal.
+//! terminal-3d-viewer: a 3D model viewer for the terminal. Everything except
+//! the interactive loop can be used and tested without a terminal.
 pub mod app;
 pub mod bench;
 pub mod camera;

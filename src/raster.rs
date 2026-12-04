@@ -1,29 +1,17 @@
-//! The software rasterizer: turns triangles into coloured pixels.
-//!
-//! For every triangle of the model, in order:
-//! 1. **Transform** each corner from model space to "clip space" with one
-//!    matrix multiply (spin, camera position and perspective combined).
-//! 2. **Clip** away the parts outside the view, most importantly anything
-//!    behind the camera, where the perspective divide would give nonsense.
-//! 3. **Project**: divide by `w` (the distance in front of the camera) so far
-//!    things get smaller, then scale to pixel coordinates.
-//! 4. **Cull** triangles that face away from the camera.
-//! 5. **Fill**: visit each pixel whose centre is inside the triangle.
-//! 6. **Depth test**: keep the pixel only if nothing nearer was drawn there.
-//! 7. **Shade**: look up the texture colour and multiply by the light.
+//! The software rasterizer: per triangle it transforms, clips, projects, culls,
+//! fills, depth-tests and shades, turning the model into coloured pixels.
 
 use crate::math::{Mat4, Vec2, Vec3, Vec4, vec4};
 use crate::model::{Material, Model};
 use crate::texture::{Texture, linear_to_srgb};
 
-/// The picture being drawn, plus how far away the surface at each pixel is.
+/// The picture being drawn, plus the depth of the surface at each pixel.
 pub struct Framebuffer {
     pub width: usize,
     pub height: usize,
     /// sRGB red, green, blue per pixel, row by row from the top.
     pub color: Vec<[u8; 3]>,
-    /// Depth per pixel: -1 at the near plane, 1 at the far plane, infinity
-    /// where nothing has been drawn.
+    /// -1 at the near plane, 1 at the far plane, infinity where nothing is drawn.
     pub depth: Vec<f32>,
 }
 
@@ -37,7 +25,6 @@ impl Framebuffer {
         }
     }
 
-    /// Fill with one colour and forget all depths.
     pub fn clear(&mut self, background: [u8; 3]) {
         self.color.fill(background);
         self.depth.fill(f32::INFINITY);
@@ -48,8 +35,8 @@ impl Framebuffer {
     }
 }
 
-/// One light infinitely far away (like the sun) plus an even "ambient" glow
-/// so that surfaces facing away from the light are not pure black.
+/// A light far away (like the sun) plus an even "ambient" glow, so surfaces
+/// facing away from the light are not pure black.
 #[derive(Clone, Copy, Debug)]
 pub struct Light {
     /// Unit vector pointing from the surface towards the light.
@@ -70,10 +57,8 @@ impl Default for Light {
 /// What one call to [`Renderer::render`] did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
-    /// Triangles in the model.
     pub triangles: usize,
-    /// Triangles left after removing those outside the view, facing away, or
-    /// too thin to have any area on screen.
+    /// Triangles left after dropping those off view, facing away or with no area.
     pub drawn: usize,
 }
 
@@ -102,8 +87,7 @@ impl Varying {
     }
 }
 
-/// The six sides of the view volume. A point is inside a side when its
-/// distance is not negative.
+/// Signed distance to each side of the view volume; inside when not negative.
 const PLANES: [fn(Vec4) -> f32; 6] = [
     |v| v.w + v.z, // near
     |v| v.w - v.z, // far
@@ -128,9 +112,8 @@ fn outcode(v: Vec4) -> u8 {
 /// A triangle cut by six planes has at most nine corners.
 const MAX_CLIPPED: usize = 9;
 
-/// Cut a triangle down to the part inside the planes named in `planes`
-/// (Sutherland-Hodgman clipping). Returns the corners of the remaining
-/// polygon and how many there are; fewer than three means nothing is left.
+/// Cut a triangle to the part inside the `planes` bits (Sutherland-Hodgman).
+/// Returns the polygon's corners and their count; under three means nothing left.
 fn clip_polygon(tri: [Varying; 3], planes: u8) -> ([Varying; MAX_CLIPPED], usize) {
     let mut poly = [Varying::default(); MAX_CLIPPED];
     poly[..3].copy_from_slice(&tri);
@@ -150,9 +133,8 @@ fn clip_polygon(tri: [Varying; 3], planes: u8) -> ([Varying; MAX_CLIPPED], usize
                 m += 1;
             }
             if a_in != b_in && m < MAX_CLIPPED {
-                // Always walk from the inside corner to the outside one, so
-                // two triangles sharing this edge compute the very same
-                // crossing point and leave no crack between them.
+                // Always go from the inside corner to the outside one, so two
+                // triangles sharing this edge get the same point and no crack.
                 out[m] = if a_in { Varying::lerp(a, b, da / (da - db)) } else { Varying::lerp(b, a, db / (db - da)) };
                 m += 1;
             }
@@ -166,24 +148,19 @@ fn clip_polygon(tri: [Varying; 3], planes: u8) -> ([Varying; MAX_CLIPPED], usize
     (poly, n)
 }
 
-/// Pixel coordinates are snapped to 1/256 of a pixel and handled as whole
-/// numbers from then on. Whole-number arithmetic is exact, so two triangles
-/// that share an edge always agree on which of them owns a pixel on it.
+/// Coordinates are snapped to 1/256 pixel and kept as integers. Integer maths is
+/// exact, so triangles sharing an edge always agree on who owns a pixel on it.
 pub const SUBPIXEL: i64 = 256;
 
-/// Snap a pixel coordinate to the sub-pixel grid.
 pub fn snap(v: f32) -> i64 {
     round_half_away(v * SUBPIXEL as f32)
 }
 
-/// `x` to the nearest whole number, halves away from zero: what
-/// `x.round() as i64` means. Written out because on plain x86-64 `round` is a
-/// call into the C library, and on Windows that call was three quarters of
-/// the time spent drawing a large model.
+/// Same as `x.round() as i64`, written out because `round` is a slow C-library
+/// call on Windows (3/4 of the draw time on a large model). Exact for |x| < 2^23.
 #[inline(always)]
 fn round_half_away(x: f32) -> i64 {
-    // From 2^23 up every f32 is already whole; NaN and infinities land here
-    // too, and `as` turns them into 0 and the largest or smallest i64.
+    // From 2^23 up every f32 is whole; `as` maps NaN to 0 and clamps infinities.
     if x.is_nan() || x.abs() >= 8_388_608.0 {
         return x as i64;
     }
@@ -192,24 +169,14 @@ fn round_half_away(x: f32) -> i64 {
     whole + (frac >= 0.5) as i64 - (frac <= -0.5) as i64
 }
 
-/// Twice the signed area of triangle `a`, `b`, `p`. Positive when `p` is on
-/// the inside of edge `a -> b` for a triangle that turns clockwise on screen
-/// (y pointing down).
+/// Twice the signed area of triangle `a`, `b`, `p`. Positive when `p` is inside
+/// edge `a -> b` of a triangle that turns clockwise on screen (y down).
 fn edge(ax: i64, ay: i64, bx: i64, by: i64, px: i64, py: i64) -> i64 {
     (bx - ax) * (py - ay) - (by - ay) * (px - ax)
 }
 
-/// Call `plot(x, y, weights)` once for every pixel whose centre is inside the
-/// triangle with corners `(xs[i], ys[i])`, given in sub-pixel units (see
-/// [`snap`]) with y pointing down.
-///
-/// `weights` says how close the pixel is to each corner: three numbers that
-/// add up to 1, with `[1, 0, 0]` exactly at corner 0. Any value known at the
-/// corners can be found at the pixel by weighting it with these.
-///
-/// A pixel centre lying exactly on an edge shared by two triangles is given
-/// to exactly one of them (the "top-left rule"), so meshes show neither gaps
-/// nor doubly drawn pixels along their seams.
+/// Call `plot(x, y, weights)` for each pixel whose centre is inside the triangle
+/// (corners in sub-pixel units, y down). `weights` sum to 1, `[1, 0, 0]` at corner 0.
 #[inline(always)]
 pub fn fill_triangle(
     xs: [i64; 3],
@@ -222,8 +189,7 @@ pub fn fill_triangle(
     if area == 0 || width == 0 || height == 0 {
         return;
     }
-    // Work on a copy that turns clockwise on screen, remembering which
-    // corner went where.
+    // Work on a clockwise copy, remembering which corner went where.
     let (i1, i2) = if area > 0 { (1, 2) } else { (2, 1) };
     let (ax, ay, bx, by, cx, cy) = (xs[0], ys[0], xs[i1], ys[i1], xs[i2], ys[i2]);
     let inv_area = 1.0 / area.abs() as f32;
@@ -238,8 +204,8 @@ pub fn fill_triangle(
         return;
     }
 
-    // Top-left rule: a centre exactly on an edge counts as inside only for a
-    // top edge (flat, running left to right) or a left edge (running up).
+    // Top-left rule: a centre exactly on a shared edge goes to one triangle only.
+    // It counts for a top edge (flat, going right) or a left edge (going up).
     let bias = |x0: i64, y0: i64, x1: i64, y1: i64| {
         let (dx, dy) = (x1 - x0, y1 - y0);
         if (dy == 0 && dx > 0) || dy < 0 { 0 } else { -1 }
@@ -293,11 +259,8 @@ impl Renderer {
         Renderer::default()
     }
 
-    /// Draw `model` into `fb` on top of whatever is already there.
-    ///
-    /// `object_to_world` places the model (its spin and tilt);
-    /// `world_to_clip` is the camera and its perspective. The light direction
-    /// is in world space, so it stays put while the model turns.
+    /// Draw `model` into `fb` over what is there. The light is in world space,
+    /// so it stays put while the model turns.
     pub fn render(
         &mut self,
         fb: &mut Framebuffer,
@@ -318,8 +281,7 @@ impl Renderer {
             let material = model.materials.get(mesh.material).unwrap_or(&fallback);
             let texture = material.texture.and_then(|i| model.textures.get(i));
 
-            // Step 1 for every vertex of the mesh, once, however many
-            // triangles share it.
+            // Transform each vertex once, however many triangles share it.
             self.transformed.clear();
             self.transformed.extend(mesh.vertices.iter().map(|v| {
                 let clip = object_to_clip.transform(vec4(v.pos.x, v.pos.y, v.pos.z, 1.0));
@@ -338,8 +300,8 @@ impl Renderer {
                     continue;
                 };
 
-                // Step 2. Most triangles are entirely inside the view (no
-                // bits set) or entirely outside one side of it.
+                // Clip. Most triangles are wholly inside the view (no bits set)
+                // or wholly outside one side of it (skipped).
                 if ca & cb & cc != 0 {
                     continue;
                 }
@@ -360,8 +322,8 @@ impl Renderer {
     }
 }
 
-/// Steps 3 to 7 for one triangle that is already inside the view volume.
-/// Returns false if it was culled.
+/// Project, cull, fill, depth-test and shade one triangle already inside the
+/// view. Returns false if it was culled.
 fn draw_triangle(
     fb: &mut Framebuffer,
     v: [Varying; 3],
@@ -371,8 +333,7 @@ fn draw_triangle(
 ) -> bool {
     let (width, height) = (fb.width, fb.height);
 
-    // Step 3: perspective divide, then stretch -1..1 to the pixel grid.
-    // Clip space has y pointing up, the screen has y pointing down.
+    // Perspective divide, then map -1..1 to pixels. Clip y points up, screen y down.
     let mut inv_w = [0.0f32; 3];
     let mut z = [0.0f32; 3];
     let mut xs = [0i64; 3];
@@ -385,8 +346,8 @@ fn draw_triangle(
         ys[i] = snap((0.5 - v[i].clip.y * iw * 0.5) * height as f32);
     }
 
-    // Step 4. Corners listed anticlockwise mark the front of a triangle.
-    // Flipping y for the screen turns that into a negative area here.
+    // Cull. Anticlockwise corners mark the front, which is a negative area here
+    // because y was flipped for the screen.
     let area = edge(xs[0], ys[0], xs[1], ys[1], xs[2], ys[2]);
     if area == 0 {
         return false;
@@ -396,18 +357,16 @@ fn draw_triangle(
         return false;
     }
 
-    // Lighting is worked out at the corners and blended across the triangle
-    // (Gouraud shading). Seen from behind, the surface faces the other way.
+    // Light the corners and blend across (Gouraud shading). Seen from behind,
+    // the surface faces the other way.
     let facing = if front { 1.0 } else { -1.0 };
     let lit = |n_dot_l: f32| (light.ambient + light.diffuse * (facing * n_dot_l).max(0.0)).min(1.0);
-    // Everything that varies across the triangle is divided by w here and
-    // multiplied back per pixel. See the comment in the loop below.
+    // Divided by w here and multiplied back per pixel (see the loop below).
     let light_w = [lit(v[0].n_dot_l) * inv_w[0], lit(v[1].n_dot_l) * inv_w[1], lit(v[2].n_dot_l) * inv_w[2]];
     let u_w = [v[0].uv.x * inv_w[0], v[1].uv.x * inv_w[1], v[2].uv.x * inv_w[2]];
     let v_w = [v[0].uv.y * inv_w[0], v[1].uv.y * inv_w[1], v[2].uv.y * inv_w[2]];
 
-    // Pick the texture size that roughly matches the triangle's size on
-    // screen: how many texels does it span, per pixel it covers?
+    // Mip level from how many texels the triangle spans per pixel it covers.
     let level = texture.map_or(0, |t| {
         let (du1, dv1) = (v[1].uv.x - v[0].uv.x, v[1].uv.y - v[0].uv.y);
         let (du2, dv2) = (v[2].uv.x - v[0].uv.x, v[2].uv.y - v[0].uv.y);
@@ -420,10 +379,9 @@ fn draw_triangle(
     let cutoff = material.alpha_cutoff;
     let (color, depth) = (&mut fb.color, &mut fb.depth);
 
-    // Step 5.
     fill_triangle(xs, ys, width, height, |x, y, k| {
-        // Step 6. Depth after the divide changes evenly across the screen,
-        // so plain weighting is right for it.
+        // Depth test. Depth after the divide changes evenly on screen, so plain
+        // weights are right for it.
         let i = y * width + x;
         let depth_here = k[0] * z[0] + k[1] * z[1] + k[2] * z[2];
         // NaN is not "less than" anything, so broken depths are dropped too.
@@ -432,10 +390,8 @@ fn draw_triangle(
             return;
         }
 
-        // Step 7. Texture coordinates do NOT change evenly across the screen:
-        // the far half of a floor takes up fewer pixels than the near half.
-        // What does change evenly is "value / w" and "1 / w", so blend those
-        // and divide. This is perspective-correct interpolation.
+        // Perspective-correct: uv does not change evenly on screen, but uv / w
+        // and 1 / w do, so blend those and divide.
         let w = 1.0 / (k[0] * inv_w[0] + k[1] * inv_w[1] + k[2] * inv_w[2]);
         let brightness = (k[0] * light_w[0] + k[1] * light_w[1] + k[2] * light_w[2]) * w;
         let mut c = base;
@@ -473,9 +429,8 @@ mod tests {
         out
     }
 
-    /// The right answer, worked out in double precision without any library
-    /// `round`: an optimised build turns `(x as f64).round()` back into the
-    /// f32 `round` call, and MinGW's version of that rounds 0.49999997 up to 1.
+    /// Reference rounding without `round`: release builds turn `(x as f64).round()`
+    /// back into MinGW's roundf, which rounds 0.49999997 up to 1.
     fn exact_round(x: f32) -> i64 {
         let d = x as f64;
         if !d.is_finite() || d.abs() >= 8_388_608.0 {
@@ -511,8 +466,7 @@ mod tests {
         ] {
             assert_eq!(round_half_away(x), want, "{x:e}");
         }
-        // Just either side of every half and whole number a snapped pixel
-        // coordinate can reach on a large screen.
+        // Either side of every half and whole number a large screen can reach.
         for k in -1_000_000..=1_000_000 {
             for x in [k as f32, k as f32 + 0.5] {
                 for y in [x.next_down(), x, x.next_up()] {
@@ -523,8 +477,7 @@ mod tests {
         check_rounding(1009);
     }
 
-    /// All 4,294,967,296 f32 values; takes a while.
-    /// Run with `cargo test --release -- --ignored`.
+    /// All 2^32 f32 values; slow. Run with `cargo test --release -- --ignored`.
     #[test]
     #[ignore]
     fn snapping_rounds_every_f32_exactly() {
@@ -533,9 +486,8 @@ mod tests {
 
     #[test]
     fn half_a_square_fills_the_pixels_whose_centres_are_inside() {
-        // Top-left half of a 4x4 square. Centres are at x + 0.5, y + 0.5, so
-        // pixel (x, y) is inside when x + y < 3. The four centres exactly on
-        // the diagonal (x + y = 3) belong to the other half.
+        // Top-left half of a 4x4 square: pixel (x, y) is inside when x + y < 3.
+        // Centres exactly on the diagonal (x + y = 3) belong to the other half.
         let got = covered([(0.0, 0.0), (4.0, 0.0), (0.0, 4.0)], 4, 4);
         assert_eq!(got, [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (2, 0)]);
     }
@@ -550,9 +502,8 @@ mod tests {
 
     #[test]
     fn triangles_sharing_edges_cover_every_pixel_exactly_once() {
-        // A fan of triangles around an awkward centre point, reaching well
-        // past the edges of a 24x16 picture. Many pixel centres lie exactly
-        // on the spokes; none may be drawn twice or missed.
+        // A fan around an awkward centre, reaching past a 24x16 picture. Many
+        // centres lie exactly on the spokes; none may be drawn twice or missed.
         let (w, h) = (24usize, 16usize);
         let centre = (11.5, 7.5);
         #[rustfmt::skip]
@@ -721,12 +672,9 @@ mod tests {
 
     #[test]
     fn spinning_the_model_changes_its_lighting_but_not_the_light() {
-        // Turn the wall's normal (+Z) a quarter turn to +X: a light from +X
-        // then hits it head on. The wall itself is edge-on after the turn, so
-        // check the lighting of a second wall that ends up facing the camera.
+        // A wall facing -X that a quarter turn about Y brings round to face the
+        // camera. It is fully lit only if the spin also turns its normal.
         let mut vertices = wall(-3.0);
-        // Before the spin this wall faces -X and stands to the camera's
-        // right; a quarter turn about Y brings it to face +Z.
         for v in &mut vertices {
             let p = v.pos;
             // Inverse of the quarter turn: (x, y, z) -> (-z, y, x).
@@ -743,11 +691,8 @@ mod tests {
 
     #[test]
     fn a_triangle_crossing_the_near_plane_is_cut_not_garbled() {
-        // A floor strip from in front of the camera to behind it, in the
-        // lower half of the view. Without clipping, the corners behind the
-        // camera would be projected upside down into the upper half.
-        // (Not centred on the camera, so that both of its triangles are
-        // partly in view.)
+        // A floor running from in front of the camera to behind it. Without
+        // clipping, corners behind the camera would land upside down up top.
         let floor = vec![
             vertex(-50.0, -1.0, -60.0, 0.0, 0.0),
             vertex(50.0, -1.0, -60.0, 0.0, 0.0),
@@ -825,8 +770,7 @@ mod tests {
 
     #[test]
     fn texture_is_drawn_the_right_way_round() {
-        // 2x2 picture: red top-left, green top-right, blue bottom-left,
-        // white bottom-right, on a wall facing the camera.
+        // 2x2 texture: red, green on top; blue, white below.
         let texels = vec![[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]];
         let mut model =
             one_material_model(wall(-3.0), WALL_INDICES.to_vec(), Material { texture: Some(0), ..Material::default() });
@@ -843,12 +787,8 @@ mod tests {
 
     #[test]
     fn texture_on_a_receding_floor_is_perspective_correct() {
-        // A floor from 2 to 6 units away. u runs 0 -> 1 with distance and the
-        // texture turns from black to white at u = 0.5, i.e. 4 units away.
-        // Seen from 1 unit above, distance d appears at height -1/d: the
-        // near edge at -0.5, the far edge at -0.167 and the colour change at
-        // -0.25, which is three quarters of the way up the strip on screen.
-        // Blending u evenly across the screen would put it halfway instead.
+        // A floor 2 to 6 units away, turning white at 4 units (u = 0.5). Distance
+        // d shows at height -1/d, so the change is 3/4 up the strip, not halfway.
         let floor = vec![
             vertex(-9.0, -1.0, -2.0, 0.0, 0.5),
             vertex(9.0, -1.0, -2.0, 0.0, 0.5),
@@ -873,13 +813,8 @@ mod tests {
 
     #[test]
     fn a_detailed_texture_drawn_small_blurs_to_its_average_instead_of_sparkling() {
-        // A 64x64 black and white checker of single texels, on a wall that
-        // covers only 7x7 pixels: about 84 texels per pixel. Picking texels
-        // from the full-size picture would give an uneven mix of dark and
-        // light pixels. Every pixel should instead be the grey that
-        // half-black, half-white looks like. (7 rather than 8 so that pixel
-        // centres do not happen to fall exactly between four texels, where
-        // even the full-size picture would average out.)
+        // A 64x64 single-texel checker on a 7x7-pixel wall must come out even grey.
+        // 7, not 8, so pixel centres do not fall exactly between four texels.
         let mut texels = Vec::new();
         for y in 0..64 {
             for x in 0..64 {

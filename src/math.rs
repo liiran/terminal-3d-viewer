@@ -1,9 +1,5 @@
-//! The small amount of vector and matrix maths the renderer needs.
-//!
-//! Conventions (the same ones glTF and OpenGL use):
-//! - right-handed coordinates, +Y is up, the camera looks down -Z;
-//! - matrices are stored column by column and multiply column vectors,
-//!   so `a * b` means "apply `b` first, then `a`".
+//! Vector and matrix maths, as in glTF: right-handed, +Y up, camera looking down -Z.
+//! Matrices are column-major, so `a * b` applies `b` first, then `a`.
 
 use std::ops::{Add, Mul, Neg, Sub};
 
@@ -157,11 +153,8 @@ impl Mat4 {
         m
     }
 
-    /// Perspective projection. After dividing by `w`, visible points have
-    /// x, y and z all between -1 and 1; z = -1 is the near plane.
-    ///
-    /// `fov_y` is the full vertical viewing angle in radians and `aspect` is
-    /// width divided by height.
+    /// Perspective projection: after dividing by `w`, visible points have x, y, z in
+    /// -1..1 (z = -1 at the near plane). `fov_y` is the full vertical angle in radians.
     pub fn perspective(fov_y: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
         let f = 1.0 / (fov_y * 0.5).tan();
         let mut m = Mat4 { cols: [[0.0; 4]; 4] };
@@ -189,8 +182,7 @@ impl Mat4 {
         vec3(v.x, v.y, v.z)
     }
 
-    /// Transform a direction (w = 0): rotation and scale apply, translation
-    /// does not.
+    /// Transform a direction (w = 0): rotation and scale apply, translation does not.
     pub fn transform_dir(&self, d: Vec3) -> Vec3 {
         let v = self.transform(vec4(d.x, d.y, d.z, 0.0));
         vec3(v.x, v.y, v.z)
@@ -216,12 +208,8 @@ impl Mat4 {
         x.cross(y).dot(z)
     }
 
-    /// The matrix that transforms surface normals when `self` transforms
-    /// positions: the inverse transpose of the upper-left 3x3 part.
-    ///
-    /// A plain copy of the 3x3 part is only right for rotations. With a
-    /// stretch (say 4x along X) it would tilt normals the wrong way.
-    /// Returns `None` when the matrix squashes space flat.
+    /// For normals: the inverse transpose of the 3x3 part, so a stretch does not tilt
+    /// them the wrong way. `None` when the matrix squashes space flat.
     pub fn normal_matrix(&self) -> Option<Mat4> {
         let c = &self.cols;
         let x = vec3(c[0][0], c[0][1], c[0][2]);

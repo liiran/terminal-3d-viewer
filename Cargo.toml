@@ -9,8 +9,7 @@ publish = false
 
 [dependencies]
 crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
-# Without "import": the crate only parses; this program reads the files a
-# model names itself (see src/load/linked.rs).
+# No "import" feature: we read the files a model links to ourselves (src/load/linked.rs).
 gltf = { version = "1.4", default-features = false, features = ["utils"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 

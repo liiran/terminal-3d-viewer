@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# Download the test models into models/ (which git ignores).
+# Download the Khronos glTF Sample Assets test models into models/ (git-ignored, never committed).
+# Usage:  bash scripts/fetch-models.sh
 #
-# The models are NOT part of this project and are never committed. They come
-# from the Khronos glTF Sample Assets collection:
-#   https://github.com/KhronosGroup/glTF-Sample-Assets
-# Each has its own licence, copied here from the "Legal" section of the
-# model's README in that repository (read 2026-12-01):
-#
+# Licences, from each model's README in that repository (read 2026-12-01):
 #   Box               (c) 2017 Cesium. CC BY 4.0.
 #   BoxTextured       (c) 2017 Cesium. CC BY 4.0. The logo on its texture is a
 #                     Cesium trademark (LicenseRef-LegalMark-Cesium).
@@ -18,8 +14,6 @@
 #   DragonAttenuation (c) 1996 Stanford University Computer Graphics
 #                     Laboratory; (c) 2017 Morgan McGuire. Stanford Graphics
 #                     Library licence (LicenseRef-Stanford-Graphics).
-#
-# Usage:  bash scripts/fetch-models.sh
 set -euo pipefail
 
 # A fixed commit, so everyone measures the same files.
@@ -38,8 +32,7 @@ for name in $MODELS; do
   fi
   echo "fetch  $out"
   curl -fL --silent --show-error -o "$out.part" "$BASE/$name/glTF-Binary/$name.glb"
-  # A .glb starts with the four letters "glTF". Anything else (an error page,
-  # say) is not a model.
+  # A .glb starts with "glTF"; anything else (say, an error page) is not a model.
   if [ "$(head -c 4 "$out.part")" != "glTF" ]; then
     echo "error: $name did not download as a .glb file" >&2
     rm -f "$out.part"

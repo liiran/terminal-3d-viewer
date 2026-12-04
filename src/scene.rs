@@ -16,8 +16,7 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// Fails when the model has no triangles, since there would be nothing
-    /// to aim the camera at.
+    /// Fails for a model with no triangles: nothing to aim the camera at.
     pub fn new(model: Model) -> Result<Scene, String> {
         let bounds = model.bounds().ok_or("the model contains no triangles")?;
         Ok(Scene { model, bounds, renderer: Renderer::new(), light: Light::default() })
@@ -27,10 +26,8 @@ impl Scene {
         self.model.triangle_count()
     }
 
-    /// Clear `fb` and draw the model turned as `view` says.
-    ///
-    /// `pixel_aspect` is a pixel's width divided by its height (see
-    /// [`camera::frame`]).
+    /// Clear `fb` and draw the model as `view` says. `pixel_aspect` is a pixel's
+    /// width / height (see [`camera::frame`]).
     pub fn draw(&mut self, fb: &mut Framebuffer, view: View, pixel_aspect: f32) -> Stats {
         fb.clear(BACKGROUND);
         let cam = camera::frame(self.bounds, view, fb.width, fb.height, pixel_aspect);
@@ -62,8 +59,8 @@ mod tests {
 
     #[test]
     fn a_cube_never_shows_more_than_half_its_triangles() {
-        // At most three faces of a cube face the viewer, so back-face
-        // culling must leave no more than 6 of the 12 triangles.
+        // At most three faces of a cube face the viewer, so culling must leave
+        // no more than 6 of the 12 triangles.
         let mut scene = Scene::new(demo::cube()).unwrap();
         let mut fb = Framebuffer::new(64, 64);
         for step in 0..12 {
@@ -75,9 +72,8 @@ mod tests {
 
     #[test]
     fn the_front_face_of_the_demo_cube_reads_as_an_upright_f() {
-        // Straight on, the white front face fills the middle of the picture.
-        // The top bar of the F is dark across the upper part of the face; at
-        // the same height from the bottom the face is white on the right.
+        // Straight on, the white front face fills the middle; probe the F's stem
+        // and bars at points given as fractions of the face.
         let mut scene = Scene::new(demo::cube()).unwrap();
         scene.light = Light { direction: crate::math::vec3(0.0, 0.0, 1.0), ambient: 1.0, diffuse: 0.0 };
         let mut fb = Framebuffer::new(160, 160);
@@ -135,10 +131,8 @@ mod tests {
 
     #[test]
     fn a_closed_surface_shows_no_pinholes_from_any_angle_or_zoom() {
-        // A pinhole is a background pixel with the model on all four sides:
-        // what a crack between two triangles looks like. Zoom 3 pushes most
-        // of the ball off the picture, so the clipped triangles are checked
-        // too.
+        // A pinhole (background with the model on all four sides) is a crack between
+        // triangles. Zoom 3 pushes most of the ball off screen, testing clipping too.
         let mut scene = Scene::new(ball(24, 48)).unwrap();
         let (w, h) = (96usize, 72usize);
         let mut fb = Framebuffer::new(w, h);
