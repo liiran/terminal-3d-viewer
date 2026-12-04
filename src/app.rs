@@ -192,10 +192,15 @@ fn frame_loop(scene: &mut Scene, start: View) -> std::io::Result<()> {
             stdout.flush()?;
         }
 
-        // Handle keys until it is time for the next frame.
+        // Handle keys until it is time for the next frame. `poll` waits in
+        // whole ticks of the system timer (15.6 ms on Windows), so waiting
+        // the full time overshoots: a 33 ms frame took 47 ms, about 21 frames
+        // per second. So listen for keys for all but the last tick, then wait
+        // out the rest with `sleep`, which is precise.
         loop {
             let wait = frame_time.saturating_sub(frame_start.elapsed());
-            if !event::poll(wait)? {
+            if !event::poll(wait.saturating_sub(Duration::from_millis(16)))? {
+                std::thread::sleep(frame_time.saturating_sub(frame_start.elapsed()));
                 break;
             }
             match event::read()? {
